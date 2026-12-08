@@ -12,6 +12,25 @@ const legacyCopy = (text: string, doc: Document = document): boolean => {
     doc.body.appendChild(textarea);
     textarea.select();
 
+    // Focus-trapped overlays (reka-ui dialogs) pull focus back inside the
+    // dialog right after select(), so the default copy write finds no
+    // selection and silently leaves the clipboard untouched while
+    // execCommand still reports success. Feed the text through the copy
+    // event instead: its data is written no matter who owns the focus.
+    let handled = false;
+
+    const onCopy = (event: ClipboardEvent): void => {
+        if (!event.clipboardData) {
+            return;
+        }
+
+        event.clipboardData.setData('text/plain', text);
+        event.preventDefault();
+        handled = true;
+    };
+
+    doc.addEventListener('copy', onCopy);
+
     let copied = false;
 
     try {
@@ -20,9 +39,10 @@ const legacyCopy = (text: string, doc: Document = document): boolean => {
         copied = false;
     }
 
+    doc.removeEventListener('copy', onCopy);
     doc.body.removeChild(textarea);
 
-    return copied;
+    return handled || copied;
 };
 
 /**
