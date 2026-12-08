@@ -564,6 +564,64 @@ class PublicTimerTest extends TestCase
             );
     }
 
+    public function test_the_timer_page_exposes_notes_for_task_types_that_allow_them(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create(['slug' => 'notes-agent']);
+        $taskType = TaskType::factory()->create([
+            'brand_id' => $brand->id,
+            'agent_notes_enabled' => true,
+        ]);
+
+        $this->post('/notes-agent/timers', ['task_type_id' => $taskType->id]);
+
+        $timer = Timer::first();
+
+        $this->patch("/timers/{$timer->id}/notes", [
+            'notes' => 'Client asked for the darker hero.',
+        ])->assertRedirect('/notes-agent');
+
+        $this->assertSame('Client asked for the darker hero.', $timer->fresh()->notes);
+
+        $this->get('/notes-agent')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('activeTimer.notes', 'Client asked for the darker hero.')
+                ->where('activeTimer.task_type.agent_notes_enabled', true)
+                ->where('taskTypes.0.agent_notes_enabled', true),
+            );
+    }
+
+    public function test_notes_are_rejected_for_task_types_that_do_not_allow_them(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $timer = Timer::factory()->create(['agent_id' => $agent->id]);
+
+        $this->patch("/timers/{$timer->id}/notes", [
+            'notes' => 'Sneaked in.',
+        ])->assertForbidden();
+
+        $this->assertNull($timer->fresh()->notes);
+    }
+
+    public function test_notes_cannot_be_saved_on_a_completed_timer(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $taskType = TaskType::factory()->create(['agent_notes_enabled' => true]);
+        $timer = Timer::factory()
+            ->for($taskType, 'taskType')
+            ->completed(2.0)
+            ->create(['agent_id' => $agent->id]);
+
+        $this->patch("/timers/{$timer->id}/notes", [
+            'notes' => 'Too late.',
+        ])->assertStatus(422);
+
+        $this->assertNull($timer->fresh()->notes);
+    }
+
     public function test_a_parked_task_hides_its_checklist_but_keeps_it(): void
     {
         $brand = Brand::factory()->create();

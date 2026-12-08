@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'brand_id', 'position', 'instructions', 'keywords'])]
+#[Fillable(['name', 'brand_id', 'position', 'instructions', 'keywords', 'agent_notes_enabled'])]
 class TaskType extends Model
 {
     /** @use HasFactory<TaskTypeFactory> */
@@ -23,6 +23,7 @@ class TaskType extends Model
     {
         return [
             'keywords' => 'array',
+            'agent_notes_enabled' => 'boolean',
         ];
     }
 

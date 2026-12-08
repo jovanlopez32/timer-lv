@@ -8,6 +8,7 @@ import {
     ImageIcon,
     Pencil,
     Plus,
+    StickyNote,
     Tags,
     Trash2,
     X,
@@ -49,6 +50,7 @@ type TaskType = {
     position: number;
     instructions: string | null;
     keywords: string[];
+    agent_notes_enabled: boolean;
     images: TaskTypeImage[];
     created_at: string;
 };
@@ -87,6 +89,7 @@ const form = useForm({
     name: '',
     instructions: '',
     keywords: [] as string[],
+    agent_notes_enabled: false,
     images: [] as File[],
 });
 
@@ -131,6 +134,7 @@ const openEdit = (taskType: TaskType) => {
     form.name = taskType.name;
     form.instructions = taskType.instructions ?? '';
     form.keywords = [...taskType.keywords];
+    form.agent_notes_enabled = taskType.agent_notes_enabled;
     form.images = [];
     keywordDraft.value = '';
     editingId.value = taskType.id;
@@ -404,6 +408,13 @@ const confirmDestroy = (taskType: TaskType) => {
                                     }}
                                 </span>
                                 <span
+                                    v-if="taskType.agent_notes_enabled"
+                                    class="inline-flex items-center gap-1"
+                                >
+                                    <StickyNote class="h-3 w-3" />
+                                    Agent notes
+                                </span>
+                                <span
                                     v-if="taskType.images.length > 0"
                                     class="inline-flex items-center gap-1"
                                 >
@@ -620,6 +631,35 @@ const confirmDestroy = (taskType: TaskType) => {
                                 from their timer page.
                             </p>
                             <InputError :message="form.errors.keywords" />
+                        </div>
+
+                        <div class="grid gap-2">
+                            <Label for="task-type-agent-notes">
+                                Agent notes
+                            </Label>
+                            <Label
+                                for="task-type-agent-notes"
+                                class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm font-normal"
+                            >
+                                <Checkbox
+                                    id="task-type-agent-notes"
+                                    :model-value="form.agent_notes_enabled"
+                                    @update:model-value="
+                                        (value: boolean | 'indeterminate') =>
+                                            (form.agent_notes_enabled =
+                                                value === true)
+                                    "
+                                />
+                                <span class="min-w-0">
+                                    Let the agent write free notes on this task
+                                    <span
+                                        class="block text-xs text-muted-foreground"
+                                    >
+                                        A notes panel shows up next to their
+                                        timer and saves as they type.
+                                    </span>
+                                </span>
+                            </Label>
                         </div>
 
                         <div class="grid gap-2">

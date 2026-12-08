@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'ended_at',
     'parked_at',
     'decimal_hours',
+    'notes',
     'completed',
 ])]
 class Timer extends Model

@@ -105,6 +105,57 @@ class TaskTypesTest extends TestCase
         $this->assertNull($taskType->fresh()->keywords);
     }
 
+    public function test_agent_notes_can_be_enabled_when_creating_a_task_type(): void
+    {
+        $user = User::factory()->create();
+        $brand = Brand::factory()->create();
+
+        $this->actingAs($user)
+            ->post('/admin/task-types', [
+                'name' => 'Development',
+                'brand_id' => $brand->id,
+                'agent_notes_enabled' => true,
+            ])
+            ->assertRedirect('/admin/task-types');
+
+        $taskType = TaskType::query()->where('name', 'Development')->firstOrFail();
+
+        $this->assertTrue($taskType->agent_notes_enabled);
+
+        $this->actingAs($user)
+            ->get('/admin/task-types')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('taskTypes.0.agent_notes_enabled', true),
+            );
+    }
+
+    public function test_agent_notes_can_be_toggled_when_updating_a_task_type(): void
+    {
+        $user = User::factory()->create();
+        $taskType = TaskType::factory()->create(['agent_notes_enabled' => true]);
+
+        // The modal always sends the checkbox, so an absent key also means off.
+        $this->actingAs($user)
+            ->patch("/admin/task-types/{$taskType->id}", [
+                'name' => $taskType->name,
+                'brand_id' => $taskType->brand_id,
+            ])
+            ->assertRedirect('/admin/task-types');
+
+        $this->assertFalse($taskType->fresh()->agent_notes_enabled);
+
+        $this->actingAs($user)
+            ->patch("/admin/task-types/{$taskType->id}", [
+                'name' => $taskType->name,
+                'brand_id' => $taskType->brand_id,
+                'agent_notes_enabled' => true,
+            ])
+            ->assertRedirect('/admin/task-types');
+
+        $this->assertTrue($taskType->fresh()->agent_notes_enabled);
+    }
+
     public function test_task_type_name_is_unique_per_brand(): void
     {
         $user = User::factory()->create();

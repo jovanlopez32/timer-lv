@@ -56,6 +56,7 @@ class TaskTypeController extends Controller
                     'position' => $taskType->position,
                     'instructions' => $taskType->instructions,
                     'keywords' => $taskType->keywords ?? [],
+                    'agent_notes_enabled' => $taskType->agent_notes_enabled,
                     'images' => $taskType->images->map(fn (TaskTypeImage $image) => [
                         'id' => $image->id,
                         'url' => $image->url(),
@@ -79,6 +80,7 @@ class TaskTypeController extends Controller
             'position' => $this->nextPosition((int) $data['brand_id']),
             'instructions' => $this->sanitizeInstructions($data['instructions'] ?? null),
             'keywords' => $this->normalizeKeywords($data['keywords'] ?? null),
+            'agent_notes_enabled' => (bool) ($data['agent_notes_enabled'] ?? false),
         ]);
 
         $this->storeImages($taskType, $request->file('images', []));
@@ -100,6 +102,7 @@ class TaskTypeController extends Controller
                 : $taskType->position,
             'instructions' => $this->sanitizeInstructions($data['instructions'] ?? null),
             'keywords' => $this->normalizeKeywords($data['keywords'] ?? null),
+            'agent_notes_enabled' => (bool) ($data['agent_notes_enabled'] ?? false),
         ]);
 
         $this->storeImages($taskType, $request->file('images', []));
@@ -147,7 +150,7 @@ class TaskTypeController extends Controller
     }
 
     /**
-     * @return array{brand_id: int, name: string, instructions?: string|null, keywords?: array<int, string|null>, images?: array<int, UploadedFile>}
+     * @return array{brand_id: int, name: string, instructions?: string|null, keywords?: array<int, string|null>, agent_notes_enabled?: bool, images?: array<int, UploadedFile>}
      */
     private function validateTaskType(Request $request, ?TaskType $taskType = null): array
     {
@@ -164,6 +167,7 @@ class TaskTypeController extends Controller
             'instructions' => ['nullable', 'string', 'max:20000'],
             'keywords' => ['nullable', 'array', 'max:25'],
             'keywords.*' => ['nullable', 'string', 'max:120'],
+            'agent_notes_enabled' => ['sometimes', 'boolean'],
             'images' => ['nullable', 'array'],
             'images.*' => ['image', 'max:5120'],
         ]);

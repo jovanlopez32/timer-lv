@@ -60,6 +60,7 @@ Route::post('timers/{timer}/resume', [PublicTimerController::class, 'resume'])->
 Route::post('timers/{timer}/park', [PublicTimerController::class, 'park'])->name('agent.timer.park');
 Route::post('timers/{timer}/unpark', [PublicTimerController::class, 'unpark'])->name('agent.timer.unpark');
 Route::post('timers/{timer}/complete', [PublicTimerController::class, 'complete'])->name('agent.timer.complete');
+Route::patch('timers/{timer}/notes', [PublicTimerController::class, 'updateNotes'])->name('agent.timer.notes');
 Route::post('{agent}/timers', [PublicTimerController::class, 'start'])->name('agent.timer.start');
 Route::post('{agent}/tasks', [PublicTimerController::class, 'storeTasks'])->name('agent.tasks.store');
 Route::delete('{agent}/tasks', [PublicTimerController::class, 'clearTasks'])->name('agent.tasks.clear');

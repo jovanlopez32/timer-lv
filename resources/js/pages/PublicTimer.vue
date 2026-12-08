@@ -68,6 +68,7 @@ type TaskType = {
     brand: Brand;
     instructions: string | null;
     keywords: string[];
+    agent_notes_enabled: boolean;
     images: TaskTypeImage[];
 };
 
@@ -85,6 +86,7 @@ type ActiveTimer = {
     started_at: string;
     elapsed_seconds: number;
     is_running: boolean;
+    notes: string;
 };
 
 type ParkedTimer = {
@@ -299,6 +301,7 @@ if (typeof document !== 'undefined') {
 
 onBeforeUnmount(() => {
     stopTicking();
+    flushNotes();
 
     if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -373,6 +376,7 @@ const park = () => {
         return;
     }
 
+    flushNotes();
     processing.value = true;
     router.post(
         `/timers/${props.activeTimer.id}/park`,
@@ -446,6 +450,8 @@ const requestComplete = () => {
     if (!props.activeTimer || processing.value) {
         return;
     }
+
+    flushNotes();
 
     if (pipOpen.value) {
         closePip();
@@ -684,6 +690,78 @@ const copyKeyword = async (keyword: string) => {
             copiedKeyword.value = null;
         }
     }, 1800);
+};
+
+// Free-form notes the admin opts into per task type. They belong to the
+// timer itself, so only the active task carries the panel.
+const showNotesPanel = computed(
+    () =>
+        !!props.activeTimer &&
+        props.activeTimer.task_type.agent_notes_enabled === true,
+);
+
+const timerNotes = ref(props.activeTimer?.notes ?? '');
+const notesSaving = ref(false);
+let notesDirty = false;
+let notesTimer: number | null = null;
+
+// Saving reloads activeTimer from the server: never let that response
+// clobber text the agent is still typing.
+watch(
+    () => props.activeTimer,
+    (timer) => {
+        if (!notesDirty) {
+            timerNotes.value = timer?.notes ?? '';
+        }
+    },
+);
+
+const persistNotes = () => {
+    if (!props.activeTimer) {
+        return;
+    }
+
+    notesSaving.value = true;
+
+    router.patch(
+        `/timers/${props.activeTimer.id}/notes`,
+        { notes: timerNotes.value },
+        {
+            preserveScroll: true,
+            preserveState: true,
+            only: ['activeTimer'],
+            onFinish: () => {
+                notesDirty = false;
+                notesSaving.value = false;
+            },
+        },
+    );
+};
+
+const queueNotes = () => {
+    notesDirty = true;
+
+    if (notesTimer !== null) {
+        window.clearTimeout(notesTimer);
+    }
+
+    notesTimer = window.setTimeout(() => {
+        notesTimer = null;
+        persistNotes();
+    }, 700);
+};
+
+// Leaving the page or finishing the task must not eat the last keystrokes:
+// anything still inside the debounce is sent right away.
+const flushNotes = () => {
+    if (notesTimer !== null) {
+        window.clearTimeout(notesTimer);
+        notesTimer = null;
+    }
+
+    if (notesDirty) {
+        persistNotes();
+    }
 };
 
 const instructionImages = computed(() => selectedTaskType.value?.images ?? []);
@@ -1434,6 +1512,43 @@ const brandLabel = computed(() =>
                                     </Button>
                                 </li>
                             </ul>
+                        </section>
+
+                        <section
+                            v-if="showNotesPanel"
+                            class="space-y-3 rounded-3xl bg-card p-5 text-card-foreground backdrop-blur"
+                        >
+                            <div class="flex items-center justify-between">
+                                <h2
+                                    class="text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                                >
+                                    Notes
+                                </h2>
+                                <span
+                                    class="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+                                >
+                                    <span
+                                        v-if="notesSaving"
+                                        class="h-1.5 w-1.5 animate-pulse rounded-full"
+                                        :style="{
+                                            backgroundColor: brandAccent,
+                                        }"
+                                    />
+                                    {{
+                                        notesSaving
+                                            ? 'Saving…'
+                                            : 'Saved automatically'
+                                    }}
+                                </span>
+                            </div>
+                            <textarea
+                                v-model="timerNotes"
+                                rows="5"
+                                maxlength="20000"
+                                class="min-h-32 w-full resize-y rounded-xl bg-muted px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/70 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                placeholder="Anything worth remembering about this task — a link, a decision, a client comment…"
+                                @input="queueNotes"
+                            />
                         </section>
 
                         <section

@@ -53,6 +53,7 @@ class PublicTimerController extends Controller
                 'started_at' => $activeTimer->started_at->toIso8601String(),
                 'elapsed_seconds' => $activeTimer->elapsedSeconds(),
                 'is_running' => $activeTimer->currentSession() !== null,
+                'notes' => $activeTimer->notes ?? '',
             ];
         }
 
@@ -71,7 +72,7 @@ class PublicTimerController extends Controller
                 ->whereIn('brand_id', $brandIds)
                 ->with(['brand:id,name,color', 'images'])
                 ->ordered()
-                ->get(['id', 'name', 'brand_id', 'position', 'instructions', 'keywords'])
+                ->get(['id', 'name', 'brand_id', 'position', 'instructions', 'keywords', 'agent_notes_enabled'])
                 ->map(fn (TaskType $taskType) => $this->taskTypePayload($taskType)),
             'activeTimer' => $payload,
             'parkedTimers' => $parkedTimers,
@@ -263,6 +264,25 @@ class PublicTimerController extends Controller
             ->with('completedTimerId', $timer->id);
     }
 
+    /**
+     * Free-form notes belong to the timer itself, but only task types the
+     * admin opted in carry them: anything else never shows the panel, so
+     * stray requests are refused instead of writing hidden data.
+     */
+    public function updateNotes(Request $request, Timer $timer): RedirectResponse
+    {
+        abort_if($timer->completed, 422, 'Timer is already completed.');
+        abort_unless($timer->taskType->agent_notes_enabled, 403, 'This task type does not allow agent notes.');
+
+        $data = $request->validate([
+            'notes' => ['nullable', 'string', 'max:20000'],
+        ]);
+
+        $timer->update(['notes' => $data['notes']]);
+
+        return redirect()->route('agent.timer', $timer->agent);
+    }
+
     public function storeTasks(Request $request, Agent $agent): RedirectResponse
     {
         $data = $request->validate([
@@ -383,6 +403,7 @@ class PublicTimerController extends Controller
      *     brand: array{id: int, name: string, color: string},
      *     instructions: string|null,
      *     keywords: array<int, string>,
+     *     agent_notes_enabled: bool,
      *     images: array<int, array{id: int, url: string, name: string}>
      * }
      */
@@ -399,6 +420,7 @@ class PublicTimerController extends Controller
             ],
             'instructions' => $taskType->instructions,
             'keywords' => $taskType->keywords ?? [],
+            'agent_notes_enabled' => (bool) $taskType->agent_notes_enabled,
             'images' => $taskType->images->map(fn (TaskTypeImage $image) => [
                 'id' => $image->id,
                 'url' => $image->url(),
