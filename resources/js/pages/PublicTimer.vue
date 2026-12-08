@@ -11,7 +11,7 @@ import {
     Play,
     Square,
 } from 'lucide-vue-next';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import VueEasyLightbox from 'vue-easy-lightbox/external-css';
 import 'vue-easy-lightbox/dist/external-css/vue-easy-lightbox.css';
 import AgentTaskChecklist from '@/components/AgentTaskChecklist.vue';
@@ -306,6 +306,10 @@ onBeforeUnmount(() => {
     if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
     }
+
+    // The floating window is self-sufficient and outlives this page, so
+    // only stop watching it here.
+    stopTimerPopupPolling();
 });
 
 const formattedElapsed = computed(() => formatDuration(elapsedSeconds.value));
@@ -616,6 +620,51 @@ const {
     close: closeCanvasPip,
 } = useCanvasPictureInPicture(drawTimerCanvas);
 
+// Plain-http sites have no Document PiP and the canvas copy cannot host
+// buttons, so the popout there is a small real window instead: a full page
+// carrying the same pause/park/complete controls the doc PiP window had.
+const timerPopupWindow = shallowRef<Window | null>(null);
+let timerPopupPollId: number | null = null;
+
+const stopTimerPopupPolling = () => {
+    if (timerPopupPollId !== null) {
+        window.clearInterval(timerPopupPollId);
+        timerPopupPollId = null;
+    }
+};
+
+const watchTimerPopup = () => {
+    stopTimerPopupPolling();
+
+    timerPopupPollId = window.setInterval(() => {
+        if (timerPopupWindow.value === null || timerPopupWindow.value.closed) {
+            stopTimerPopupPolling();
+            timerPopupWindow.value = null;
+
+            // The window kept working while this page stood still, so pull
+            // its pauses, parks and completions in before rendering.
+            router.reload();
+        }
+    }, 1000);
+};
+
+const openTimerPopup = (): boolean => {
+    const win = window.open(
+        `/${props.agent.slug}/timer-window`,
+        `agent-${props.agent.slug}-timer`,
+        'popup=yes,width=420,height=640',
+    );
+
+    if (!win) {
+        return false;
+    }
+
+    timerPopupWindow.value = win;
+    watchTimerPopup();
+
+    return true;
+};
+
 const pipSupported = computed(
     () => docPipSupported.value || canvasPipSupported.value,
 );
@@ -623,11 +672,21 @@ const pipSupported = computed(
 // Any floating window counts for visibility (the popout button, the "bring
 // back" panel), but only the doc window hosts this page's markup, so the
 // layout classes must react to that window alone.
-const pipOpen = computed(() => docPipOpen.value || canvasPipOpen.value);
+const pipOpen = computed(
+    () =>
+        docPipOpen.value ||
+        canvasPipOpen.value ||
+        timerPopupWindow.value !== null,
+);
 
 const closePip = () => {
     closeDocPip();
     closeCanvasPip();
+
+    if (timerPopupWindow.value) {
+        // The poll notices the close and reloads this page's props.
+        timerPopupWindow.value.close();
+    }
 };
 
 const togglePip = () => {
@@ -643,7 +702,11 @@ const togglePip = () => {
         return;
     }
 
-    void openCanvasPip();
+    // The real window carries the controls; the canvas copy is only the
+    // last resort for browsers that block popups outright.
+    if (!openTimerPopup()) {
+        void openCanvasPip();
+    }
 };
 
 /**

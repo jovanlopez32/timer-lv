@@ -124,6 +124,42 @@ class PublicTimerController extends Controller
         ]);
     }
 
+    /**
+     * Companion window for the timer page: a compact copy of the active
+     * timer with the same controls. On the plain-http intranet the Document
+     * PiP API does not exist, so this real window is what floats instead.
+     */
+    public function timerWindow(Agent $agent): Response
+    {
+        $agent->load(['brands' => fn ($q) => $q->orderBy('name')]);
+
+        $activeTimer = Timer::query()
+            ->where('agent_id', $agent->id)
+            ->active()
+            ->with(['taskType.brand:id,name,color', 'sessions'])
+            ->first();
+
+        return Inertia::render('AgentTimerWindow', [
+            'agent' => [
+                'id' => $agent->id,
+                'name' => $agent->name,
+                'slug' => $agent->slug,
+            ],
+            'activeTimer' => $activeTimer ? [
+                'id' => $activeTimer->id,
+                'task_type' => [
+                    'id' => $activeTimer->taskType->id,
+                    'name' => $activeTimer->taskType->name,
+                ],
+                'started_at' => $activeTimer->started_at->toIso8601String(),
+                'elapsed_seconds' => $activeTimer->elapsedSeconds(),
+                'is_running' => $activeTimer->currentSession() !== null,
+            ] : null,
+            'accent' => $activeTimer?->taskType?->brand?->color
+                ?? $agent->brands->first()?->color,
+        ]);
+    }
+
     public function start(Request $request, Agent $agent): RedirectResponse
     {
         $brandIds = $agent->brands()->pluck('brands.id');
@@ -164,7 +200,7 @@ class PublicTimerController extends Controller
         return redirect()->route('agent.timer', $agent);
     }
 
-    public function pause(Timer $timer): RedirectResponse
+    public function pause(Request $request, Timer $timer): RedirectResponse
     {
         abort_if($timer->completed, 422, 'Timer is already completed.');
 
@@ -174,25 +210,25 @@ class PublicTimerController extends Controller
             $session->update(['ended_at' => now()]);
         }
 
-        return redirect()->route('agent.timer', $timer->agent);
+        return $this->timerRedirect($request, $timer);
     }
 
-    public function resume(Timer $timer): RedirectResponse
+    public function resume(Request $request, Timer $timer): RedirectResponse
     {
         abort_if($timer->completed, 422, 'Timer is already completed.');
 
         if ($timer->currentSession()) {
-            return redirect()->route('agent.timer', $timer->agent);
+            return $this->timerRedirect($request, $timer);
         }
 
         $timer->sessions()->create([
             'started_at' => now(),
         ]);
 
-        return redirect()->route('agent.timer', $timer->agent);
+        return $this->timerRedirect($request, $timer);
     }
 
-    public function park(Timer $timer): RedirectResponse
+    public function park(Request $request, Timer $timer): RedirectResponse
     {
         abort_if($timer->completed, 422, 'Timer is already completed.');
         abort_if($timer->isParked(), 422, 'Timer is already parked.');
@@ -212,7 +248,7 @@ class PublicTimerController extends Controller
             ->whereNull('timer_id')
             ->update(['timer_id' => $timer->id]);
 
-        return redirect()->route('agent.timer', $timer->agent);
+        return $this->timerRedirect($request, $timer);
     }
 
     public function unpark(Timer $timer): RedirectResponse
@@ -236,7 +272,7 @@ class PublicTimerController extends Controller
         return redirect()->route('agent.timer', $timer->agent);
     }
 
-    public function complete(Timer $timer): RedirectResponse
+    public function complete(Request $request, Timer $timer): RedirectResponse
     {
         abort_if($timer->completed, 422, 'Timer is already completed.');
 
@@ -257,8 +293,7 @@ class PublicTimerController extends Controller
             'completed' => true,
         ]);
 
-        return redirect()
-            ->route('agent.timer', $timer->agent)
+        return $this->timerRedirect($request, $timer)
             ->with('completedHours', $hours)
             ->with('completedSeconds', $seconds)
             ->with('completedTimerId', $timer->id);
@@ -354,6 +389,20 @@ class PublicTimerController extends Controller
             ->delete();
 
         return $this->tasksRedirect($request, $agent);
+    }
+
+    /**
+     * Mutations sent from the floating timer window must land back on its
+     * own page: the default redirect would drag the whole timer page into
+     * the small window instead.
+     */
+    private function timerRedirect(Request $request, Timer $timer): RedirectResponse
+    {
+        if ($request->hasHeader('X-Timer-Window')) {
+            return redirect()->route('agent.timer.window', $timer->agent);
+        }
+
+        return redirect()->route('agent.timer', $timer->agent);
     }
 
     /**

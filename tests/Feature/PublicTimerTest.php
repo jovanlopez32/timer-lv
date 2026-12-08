@@ -622,6 +622,81 @@ class PublicTimerTest extends TestCase
         $this->assertNull($timer->fresh()->notes);
     }
 
+    public function test_the_timer_window_shows_the_active_timer(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create(['slug' => 'timer-window-agent']);
+        $taskType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post('/timer-window-agent/timers', ['task_type_id' => $taskType->id]);
+        $timer = Timer::first();
+
+        $this->get('/timer-window-agent/timer-window')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('AgentTimerWindow')
+                ->where('agent.slug', 'timer-window-agent')
+                ->where('activeTimer.id', $timer->id)
+                ->where('activeTimer.is_running', true)
+                ->where('accent', $brand->color),
+            );
+    }
+
+    public function test_the_timer_window_shows_nothing_without_an_active_timer(): void
+    {
+        $brand = Brand::factory()->create();
+        Agent::factory()->forBrand($brand->id)->create(['slug' => 'idle-agent']);
+
+        $this->get('/idle-agent/timer-window')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('AgentTimerWindow')
+                ->where('activeTimer', null),
+            );
+    }
+
+    public function test_timer_actions_sent_from_the_window_stay_in_the_window(): void
+    {
+        Carbon::setTestNow('2026-05-23 08:00:00');
+
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $taskType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post("/{$agent->slug}/timers", ['task_type_id' => $taskType->id]);
+        $timer = Timer::first();
+
+        $this->post("/timers/{$timer->id}/pause", [], ['X-Timer-Window' => 'true'])
+            ->assertRedirect("/{$agent->slug}/timer-window");
+
+        $this->post("/timers/{$timer->id}/resume", [], ['X-Timer-Window' => 'true'])
+            ->assertRedirect("/{$agent->slug}/timer-window");
+
+        $this->post("/timers/{$timer->id}/pause", [], ['X-Timer-Window' => 'true'])
+            ->assertRedirect("/{$agent->slug}/timer-window");
+
+        $this->post("/timers/{$timer->id}/park", [], ['X-Timer-Window' => 'true'])
+            ->assertRedirect("/{$agent->slug}/timer-window");
+    }
+
+    public function test_completing_from_the_window_redirects_back_with_the_summary(): void
+    {
+        Carbon::setTestNow('2026-05-23 08:00:00');
+
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $taskType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post("/{$agent->slug}/timers", ['task_type_id' => $taskType->id]);
+        $timer = Timer::first();
+
+        Carbon::setTestNow('2026-05-23 09:30:00');
+
+        $this->post("/timers/{$timer->id}/complete", [], ['X-Timer-Window' => 'true'])
+            ->assertRedirect("/{$agent->slug}/timer-window")
+            ->assertSessionHas('completedHours', 1.5);
+    }
+
     public function test_a_parked_task_hides_its_checklist_but_keeps_it(): void
     {
         $brand = Brand::factory()->create();

@@ -14,6 +14,7 @@ createInertiaApp({
             case name === 'Welcome':
             case name === 'PublicTimer':
             case name === 'AgentTasksWindow':
+            case name === 'AgentTimerWindow':
                 return null;
             case name.startsWith('auth/'):
                 return AuthLayout;
