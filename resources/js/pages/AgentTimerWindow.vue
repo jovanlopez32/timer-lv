@@ -9,7 +9,7 @@ import {
     Square,
     X,
 } from 'lucide-vue-next';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -21,15 +21,6 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Spinner } from '@/components/ui/spinner';
 import { copyText } from '@/lib/clipboard';
 
 type ActiveTimer = {
@@ -133,6 +124,14 @@ if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityChange);
 }
 
+onMounted(() => {
+    // Chrome (158 on Linux, at least) opens script popups at the opener's
+    // size and ignores the width/height features of window.open. Windows
+    // opened by script may still resize themselves, so fit this overlay to
+    // its compact content. For normal windows resizeTo is a silent no-op.
+    window.resizeTo(320, 240);
+});
+
 onBeforeUnmount(() => {
     stopTicking();
 
@@ -192,7 +191,6 @@ const closeWindow = () => {
 
 const completedHours = ref<number | null>(null);
 const completedSeconds = ref<number | null>(null);
-const completedModalOpen = ref(false);
 const copied = ref(false);
 
 watch(
@@ -211,10 +209,15 @@ watch(
 
         completedHours.value = hours;
         completedSeconds.value = seconds;
-        completedModalOpen.value = true;
         copied.value = false;
     },
     { immediate: true },
+);
+
+// The summary takes the timer's place: the window stays a small overlay, so
+// the final hours never need a modal of their own.
+const showCompletedSummary = computed(
+    () => !props.activeTimer && completedHours.value !== null,
 );
 
 const completedDuration = computed(() =>
@@ -246,24 +249,35 @@ const copyHours = async () => {
 
 <template>
     <!-- Plain-http sites have no Document PiP API, so the timer floats in
-    this small real window instead. It is a normal Inertia page: dialogs and
-    the clipboard all behave like they do on the timer page. -->
+    this small real window instead: a discreet overlay with the same pause,
+    park and complete controls. -->
     <Head :title="`Timer · ${agent.name}`" />
 
     <main
         class="flex h-dvh flex-col overflow-hidden bg-background text-foreground antialiased"
     >
-        <header
-            class="flex shrink-0 items-center justify-between gap-2 px-4 pt-4 sm:px-5"
-        >
-            <div class="min-w-0">
-                <p class="truncate text-sm font-semibold">
-                    {{ activeTimer ? activeTimer.task_type.name : agent.name }}
-                </p>
-                <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
-                    {{ activeTimer ? agent.name : 'No active task' }}
-                </p>
-            </div>
+        <header class="flex shrink-0 items-center gap-2 px-3 pt-2.5">
+            <span
+                v-if="activeTimer && isRunning"
+                class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full"
+                :style="{ backgroundColor: accentColor }"
+            />
+            <p
+                class="min-w-0 flex-1 truncate text-xs font-medium"
+                :title="
+                    activeTimer
+                        ? `${activeTimer.task_type.name} · ${agent.name}`
+                        : agent.name
+                "
+            >
+                {{
+                    activeTimer
+                        ? activeTimer.task_type.name
+                        : showCompletedSummary
+                          ? 'Task completed'
+                          : agent.name
+                }}
+            </p>
             <Button
                 type="button"
                 variant="ghost"
@@ -271,63 +285,57 @@ const copyHours = async () => {
                 title="Close window"
                 @click="closeWindow"
             >
-                <X class="h-4 w-4" />
+                <X class="h-3.5 w-3.5" />
                 <span class="sr-only">Close window</span>
             </Button>
         </header>
 
         <div
             v-if="activeTimer"
-            class="flex flex-1 flex-col items-center justify-center gap-4 px-4 pb-6"
+            class="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-3 pb-3"
         >
             <p
-                class="flex items-center gap-2 text-[11px] tracking-[0.2em] text-muted-foreground uppercase"
-            >
-                <span
-                    v-if="isRunning"
-                    class="h-2 w-2 animate-pulse rounded-full"
-                    :style="{ backgroundColor: accentColor }"
-                />
-                {{ isRunning ? 'Running' : 'Paused' }}
-            </p>
-
-            <p
-                class="text-center font-mono text-5xl font-light tracking-widest tabular-nums"
+                class="font-mono text-3xl font-light tracking-widest tabular-nums"
             >
                 {{ formattedElapsed }}
             </p>
-
-            <div class="flex flex-col items-center gap-3">
+            <p
+                class="text-[10px] tracking-[0.2em] text-muted-foreground uppercase"
+            >
+                {{ isRunning ? 'Running' : 'Paused' }}
+            </p>
+            <div class="mt-1.5 flex items-center gap-1.5">
                 <Button
                     type="button"
-                    size="lg"
-                    class="h-14 w-14 rounded-full p-0"
+                    size="icon"
+                    class="h-9 w-9 rounded-full"
                     :disabled="processing"
+                    :title="isRunning ? 'Pause' : 'Resume'"
                     @click="onPrimaryClick"
                 >
-                    <Play v-if="!isRunning" class="h-6 w-6 fill-current" />
-                    <Pause v-else class="h-6 w-6 fill-current" />
-                    <span class="sr-only">{{
-                        isRunning ? 'Pause' : 'Play'
-                    }}</span>
+                    <Play v-if="!isRunning" class="h-4 w-4 fill-current" />
+                    <Pause v-else class="h-4 w-4 fill-current" />
+                    <span class="sr-only">
+                        {{ isRunning ? 'Pause' : 'Play' }}
+                    </span>
                 </Button>
-
-                <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    :disabled="processing"
-                    @click="confirmCompleteOpen = true"
-                >
-                    <Spinner v-if="processing" />
-                    <Square v-else class="mr-2 h-4 w-4 fill-current" />
-                    Mark as completed
-                </Button>
-
                 <Button
                     type="button"
                     variant="outline"
-                    size="sm"
+                    size="icon"
+                    class="h-8 w-8"
+                    :disabled="processing"
+                    title="Mark as completed"
+                    @click="confirmCompleteOpen = true"
+                >
+                    <Square class="h-3 w-3 fill-current" />
+                    <span class="sr-only">Mark as completed</span>
+                </Button>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    class="h-8 w-8"
                     :disabled="processing || isRunning"
                     :title="
                         isRunning
@@ -336,142 +344,91 @@ const copyHours = async () => {
                     "
                     @click="park"
                 >
-                    <ParkingCircle class="mr-2 h-4 w-4" />
-                    Park task
+                    <ParkingCircle class="h-4 w-4" />
+                    <span class="sr-only">Park task</span>
+                </Button>
+            </div>
+        </div>
+
+        <div
+            v-else-if="showCompletedSummary"
+            class="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-3 pb-3 text-center"
+        >
+            <p
+                class="text-[10px] tracking-[0.2em] text-muted-foreground uppercase"
+            >
+                Completed
+            </p>
+            <p
+                class="font-mono text-3xl font-light tracking-widest tabular-nums"
+            >
+                {{ completedDuration }}
+            </p>
+            <p class="font-mono text-xs text-muted-foreground tabular-nums">
+                {{ completedHoursText }} h
+            </p>
+            <div class="mt-1.5 flex items-center gap-1.5">
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="h-7 gap-1.5 px-2.5 text-xs"
+                    @click="copyHours"
+                >
+                    <CopyCheck v-if="copied" class="h-3.5 w-3.5" />
+                    <Copy v-else class="h-3.5 w-3.5" />
+                    {{ copied ? 'Copied' : 'Copy hours' }}
+                </Button>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs"
+                    @click="closeWindow"
+                >
+                    Close
                 </Button>
             </div>
         </div>
 
         <div
             v-else
-            class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+            class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-3 pb-3 text-center"
         >
-            <ParkingCircle
-                class="h-5 w-5 text-muted-foreground/60"
-                aria-hidden="true"
-            />
-            <p class="text-sm text-muted-foreground">
-                No active task right now.
-            </p>
-            <p
-                class="max-w-[28ch] text-xs leading-relaxed text-muted-foreground/70"
-            >
-                Start or resume a task on the timer page — this window follows
-                whatever is active.
-            </p>
+            <p class="text-xs text-muted-foreground">No active task</p>
             <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
+                class="h-7 px-2.5 text-xs"
                 @click="closeWindow"
             >
-                Close window
+                Close
             </Button>
         </div>
 
         <AlertDialog v-model:open="confirmCompleteOpen">
-            <AlertDialogContent>
+            <AlertDialogContent class="max-w-[17rem]">
                 <AlertDialogHeader>
-                    <AlertDialogTitle>
-                        Mark task as completed?
-                    </AlertDialogTitle>
+                    <AlertDialogTitle>Complete task?</AlertDialogTitle>
                     <AlertDialogDescription>
-                        This will stop the timer and record the final time. You
-                        can't undo this from here.
+                        Stop the timer at {{ formattedElapsed }} and record the
+                        time. This can't be undone.
                     </AlertDialogDescription>
                 </AlertDialogHeader>
-
-                <div class="grid gap-3 sm:grid-cols-2">
-                    <div class="rounded-xl bg-muted/70 px-3 py-3">
-                        <p
-                            class="text-xs tracking-wider text-muted-foreground uppercase"
-                        >
-                            Task
-                        </p>
-                        <p class="mt-1 truncate text-sm font-medium">
-                            {{ activeTimer?.task_type.name ?? '—' }}
-                        </p>
-                    </div>
-                    <div class="rounded-xl bg-muted/70 px-3 py-3">
-                        <p
-                            class="text-xs tracking-wider text-muted-foreground uppercase"
-                        >
-                            Elapsed
-                        </p>
-                        <p
-                            class="mt-1 font-mono text-sm font-medium tabular-nums"
-                        >
-                            {{ formattedElapsed }}
-                        </p>
-                    </div>
-                </div>
-
                 <AlertDialogFooter>
-                    <AlertDialogCancel :disabled="processing"
-                        >Cancel</AlertDialogCancel
+                    <AlertDialogCancel :disabled="processing" class="h-8">
+                        Cancel
+                    </AlertDialogCancel>
+                    <AlertDialogAction
+                        :disabled="processing"
+                        class="h-8"
+                        @click="complete"
                     >
-                    <AlertDialogAction :disabled="processing" @click="complete">
-                        Complete task
+                        Complete
                     </AlertDialogAction>
                 </AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>
-
-        <Dialog v-model:open="completedModalOpen">
-            <DialogContent class="sm:max-w-md">
-                <DialogHeader>
-                    <DialogTitle>Timer completed</DialogTitle>
-                    <DialogDescription>
-                        Total time tracked for this task.
-                    </DialogDescription>
-                </DialogHeader>
-
-                <div class="grid gap-3">
-                    <div
-                        class="flex flex-col items-center rounded-xl bg-muted/70 py-6"
-                    >
-                        <span
-                            class="text-xs tracking-wider text-muted-foreground uppercase"
-                        >
-                            Total time
-                        </span>
-                        <span
-                            class="mt-1 font-mono text-3xl font-light tracking-widest tabular-nums"
-                        >
-                            {{ completedDuration }}
-                        </span>
-                    </div>
-                    <div
-                        class="flex flex-col items-center rounded-xl bg-muted/70 py-6"
-                    >
-                        <span
-                            class="text-xs tracking-wider text-muted-foreground uppercase"
-                        >
-                            Decimal hours
-                        </span>
-                        <span
-                            class="mt-1 font-mono text-3xl font-light tracking-tight tabular-nums"
-                        >
-                            {{ completedHoursText }}
-                        </span>
-                    </div>
-                </div>
-
-                <DialogFooter class="sm:justify-between">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        @click="completedModalOpen = false"
-                    >
-                        Close
-                    </Button>
-                    <Button type="button" @click="copyHours">
-                        <CopyCheck v-if="copied" class="mr-2 h-4 w-4" />
-                        <Copy v-else class="mr-2 h-4 w-4" />
-                        {{ copied ? 'Copied!' : 'Copy hours' }}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
     </main>
 </template>

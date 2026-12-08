@@ -649,10 +649,12 @@ const watchTimerPopup = () => {
 };
 
 const openTimerPopup = (): boolean => {
+    // Deliberately small: the window is a discreet timer overlay, not a
+    // second copy of the page.
     const win = window.open(
         `/${props.agent.slug}/timer-window`,
         `agent-${props.agent.slug}-timer`,
-        'popup=yes,width=420,height=640',
+        'popup=yes,width=320,height=240',
     );
 
     if (!win) {
