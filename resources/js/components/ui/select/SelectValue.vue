@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { SelectValueProps } from "reka-ui"
-import { SelectValue } from "reka-ui"
+import type { SelectValueProps } from "@animate-ui/vue/primitives/reka-ui"
+import { SelectValue } from "@animate-ui/vue/primitives/reka-ui"
 
 const props = defineProps<SelectValueProps>()
 </script>

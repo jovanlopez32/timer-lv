@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { DropdownMenuItemProps } from "reka-ui"
+import type { DropdownMenuItemProps } from "@animate-ui/vue/primitives/reka-ui"
 import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
-import { DropdownMenuItem, useForwardProps } from "reka-ui"
+import { DropdownMenuItem, useForwardProps } from "@animate-ui/vue/primitives/reka-ui"
 import { cn } from "@/lib/utils"
 
 const props = withDefaults(defineProps<DropdownMenuItemProps & {

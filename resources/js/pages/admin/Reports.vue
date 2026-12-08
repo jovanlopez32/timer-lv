@@ -1,11 +1,7 @@
 <script setup lang="ts">
 import { Head, router } from '@inertiajs/vue3';
-import {
-    CalendarDate,
-    getLocalTimeZone,
-    parseDate,
-    today,
-} from '@internationalized/date';
+import type { CalendarDate } from '@internationalized/date';
+import { getLocalTimeZone, parseDate, today } from '@internationalized/date';
 import {
     ArrowDown,
     ArrowUp,
@@ -23,6 +19,7 @@ import {
     X,
 } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
+import FilterCombobox from '@/components/FilterCombobox.vue';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -71,6 +68,10 @@ import { dashboard } from '@/routes';
 
 type TaskType = { id: number; name: string; brand: string | null };
 
+type AgentOption = { id: number; name: string };
+
+type BrandOption = { id: number; name: string };
+
 type TimerRow = {
     id: number;
     agent: string;
@@ -85,6 +86,8 @@ type TimerRow = {
 type Sort = 'recent' | 'hours_asc' | 'hours_desc';
 
 type Filters = {
+    agent_id: number | null;
+    brand_id: number | null;
     task_type_id: number | null;
     from: string | null;
     to: string | null;
@@ -92,6 +95,8 @@ type Filters = {
 };
 
 const props = defineProps<{
+    agents: AgentOption[];
+    brands: BrandOption[];
     taskTypes: TaskType[];
     timers: {
         data: TimerRow[];
@@ -119,6 +124,7 @@ const parseISODate = (value: string | null): CalendarDate | undefined => {
     if (!value) {
         return undefined;
     }
+
     try {
         return parseDate(value);
     } catch {
@@ -126,6 +132,8 @@ const parseISODate = (value: string | null): CalendarDate | undefined => {
     }
 };
 
+const selectedAgentId = ref<number | null>(props.filters.agent_id);
+const selectedBrandId = ref<number | null>(props.filters.brand_id);
 const selectedTaskTypeId = ref<number | null>(props.filters.task_type_id);
 const taskTypeOpen = ref(false);
 const dateRange = ref<any>({
@@ -177,7 +185,15 @@ const formatDate = (iso: string | null) => {
     if (!iso) {
         return '—';
     }
-    return new Date(iso).toLocaleString();
+
+    // Compact enough to keep both date columns readable inside the table.
+    return new Date(iso).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    });
 };
 
 const toDateTimeLocal = (iso: string | null) => {
@@ -195,6 +211,7 @@ const formatRangeLabel = computed(() => {
     if (!dateRange.value.start && !dateRange.value.end) {
         return 'Pick a date range';
     }
+
     const tz = getLocalTimeZone();
     const start = dateRange.value.start
         ? dateRange.value.start.toDate(tz).toLocaleDateString()
@@ -202,10 +219,21 @@ const formatRangeLabel = computed(() => {
     const end = dateRange.value.end
         ? dateRange.value.end.toDate(tz).toLocaleDateString()
         : '...';
+
     return `${start} → ${end}`;
 });
 
+const agentOptions = computed(() =>
+    props.agents.map((agent) => ({ id: agent.id, label: agent.name })),
+);
+
+const brandOptions = computed(() =>
+    props.brands.map((brand) => ({ id: brand.id, label: brand.name })),
+);
+
 const queryParams = computed(() => ({
+    agent_id: selectedAgentId.value ?? undefined,
+    brand_id: selectedBrandId.value ?? undefined,
     task_type_id: selectedTaskTypeId.value ?? undefined,
     from: dateRange.value.start ? dateRange.value.start.toString() : undefined,
     to: dateRange.value.end ? dateRange.value.end.toString() : undefined,
@@ -225,6 +253,8 @@ const search = () => {
 };
 
 const reset = () => {
+    selectedAgentId.value = null;
+    selectedBrandId.value = null;
     selectedTaskTypeId.value = null;
     dateRange.value = { start: undefined, end: undefined };
     sort.value = 'recent';
@@ -341,18 +371,41 @@ const initialRange = today(getLocalTimeZone());
 <template>
     <Head title="Reports" />
 
-    <div class="flex flex-1 flex-col gap-6 p-6">
+    <div class="mx-auto flex w-full max-w-[96rem] flex-1 flex-col gap-6 p-6">
         <header>
             <h1 class="text-2xl font-semibold">Reports</h1>
             <p class="text-sm text-muted-foreground">
-                Filter completed timers by task type and date range.
+                Filter completed timers by agent, project, task type and date
+                range.
             </p>
         </header>
 
-        <section class="text-card-foreground">
+        <section class="rounded-2xl bg-card p-4 text-card-foreground sm:p-5">
             <div
-                class="grid gap-4 md:grid-cols-[1fr_1fr_auto_auto] md:items-end"
+                class="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end"
             >
+                <div class="grid gap-2">
+                    <Label>Agent</Label>
+                    <FilterCombobox
+                        v-model="selectedAgentId"
+                        :options="agentOptions"
+                        placeholder="All agents"
+                        search-placeholder="Search agent..."
+                        empty-label="No agent found."
+                    />
+                </div>
+
+                <div class="grid gap-2">
+                    <Label>Project</Label>
+                    <FilterCombobox
+                        v-model="selectedBrandId"
+                        :options="brandOptions"
+                        placeholder="All projects"
+                        search-placeholder="Search project..."
+                        empty-label="No project found."
+                    />
+                </div>
+
                 <div class="grid gap-2">
                     <Label>Task type</Label>
                     <Popover v-model:open="taskTypeOpen">
@@ -459,21 +512,31 @@ const initialRange = today(getLocalTimeZone());
                     </Popover>
                 </div>
 
-                <Button type="button" @click="search">
-                    <Search class="mr-2 h-4 w-4" />
-                    Search
-                </Button>
+                <div
+                    class="flex gap-2 sm:col-span-2 xl:col-span-1 xl:justify-end"
+                >
+                    <Button
+                        type="button"
+                        class="flex-1 xl:flex-none"
+                        @click="search"
+                    >
+                        <Search class="mr-2 h-4 w-4" />
+                        Apply filters
+                    </Button>
 
-                <Button type="button" variant="ghost" @click="reset">
-                    <X class="mr-2 h-4 w-4" />
-                    Reset
-                </Button>
+                    <Button type="button" variant="ghost" @click="reset">
+                        <X class="mr-2 h-4 w-4" />
+                        Reset
+                    </Button>
+                </div>
             </div>
         </section>
 
-        <section class="overflow-x-auto rounded-lg border text-card-foreground">
+        <section
+            class="overflow-x-auto rounded-2xl bg-card text-card-foreground"
+        >
             <div
-                class="flex items-center justify-between gap-4 border-b px-5 py-4 text-sm text-muted-foreground"
+                class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm text-muted-foreground"
             >
                 <span>
                     Showing
@@ -501,13 +564,13 @@ const initialRange = today(getLocalTimeZone());
                     </Button>
                 </div>
             </div>
-            <Table class="min-w-[1180px]">
+            <Table class="min-w-[1040px]">
                 <TableHeader>
                     <TableRow>
-                        <TableHead class="px-5">Agent</TableHead>
-                        <TableHead class="px-5">Brand</TableHead>
-                        <TableHead class="px-5">Task type</TableHead>
-                        <TableHead class="px-5 text-right">
+                        <TableHead class="px-4">Agent</TableHead>
+                        <TableHead class="px-4">Brand</TableHead>
+                        <TableHead class="px-4">Task type</TableHead>
+                        <TableHead class="px-4 text-right">
                             <button
                                 type="button"
                                 class="ml-auto flex items-center gap-1.5 rounded-md px-1 py-0.5 transition-colors hover:text-foreground"
@@ -526,9 +589,9 @@ const initialRange = today(getLocalTimeZone());
                                 />
                             </button>
                         </TableHead>
-                        <TableHead class="px-5">Started at</TableHead>
-                        <TableHead class="px-5">Ended at</TableHead>
-                        <TableHead class="w-48 px-5 text-right"
+                        <TableHead class="px-4">Started at</TableHead>
+                        <TableHead class="px-4">Ended at</TableHead>
+                        <TableHead class="w-24 px-4 text-right"
                             >Actions</TableHead
                         >
                     </TableRow>
@@ -538,43 +601,46 @@ const initialRange = today(getLocalTimeZone());
                         No timers match the filters.
                     </TableEmpty>
                     <TableRow v-for="timer in timers.data" :key="timer.id">
-                        <TableCell class="px-5 py-4 font-medium">
+                        <TableCell class="px-4 py-4 font-medium">
                             {{ timer.agent }}
                         </TableCell>
-                        <TableCell class="px-5 py-4">{{
+                        <TableCell class="px-4 py-4">{{
                             timer.brand ?? '—'
                         }}</TableCell>
-                        <TableCell class="px-5 py-4">{{
+                        <TableCell class="px-4 py-4">{{
                             timer.task_type
                         }}</TableCell>
-                        <TableCell class="px-5 py-4 text-right tabular-nums">
+                        <TableCell class="px-4 py-4 text-right tabular-nums">
                             {{ timer.decimal_hours.toFixed(2) }}
                         </TableCell>
-                        <TableCell class="px-5 py-4">
+                        <TableCell class="px-4 py-4">
                             {{ formatDate(timer.started_at) }}
                         </TableCell>
-                        <TableCell class="px-5 py-4">
+                        <TableCell class="px-4 py-4">
                             {{ formatDate(timer.ended_at) }}
                         </TableCell>
-                        <TableCell class="px-5 py-4 text-right">
-                            <div class="flex justify-end gap-2">
+                        <TableCell class="px-4 py-4 text-right">
+                            <div class="flex justify-end gap-1">
                                 <Button
                                     type="button"
-                                    variant="default"
-                                    size="sm"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    title="Edit timer"
                                     @click="openEdit(timer)"
                                 >
-                                    <Pencil class="mr-2 h-4 w-4" />
-                                    Edit
+                                    <Pencil class="h-4 w-4" />
+                                    <span class="sr-only">Edit timer</span>
                                 </Button>
                                 <Button
                                     type="button"
-                                    variant="destructive"
-                                    size="sm"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    class="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    title="Delete timer"
                                     @click="destroy(timer)"
                                 >
-                                    <Trash2 class="mr-2 h-4 w-4" />
-                                    Delete
+                                    <Trash2 class="h-4 w-4" />
+                                    <span class="sr-only">Delete timer</span>
                                 </Button>
                             </div>
                         </TableCell>

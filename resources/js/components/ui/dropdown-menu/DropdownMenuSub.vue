@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { DropdownMenuSubEmits, DropdownMenuSubProps } from "reka-ui"
+import type { DropdownMenuSubEmits, DropdownMenuSubProps } from "@animate-ui/vue/primitives/reka-ui"
 import {
   DropdownMenuSub,
   useForwardPropsEmits,
-} from "reka-ui"
+} from "@animate-ui/vue/primitives/reka-ui"
 
 const props = defineProps<DropdownMenuSubProps>()
 const emits = defineEmits<DropdownMenuSubEmits>()

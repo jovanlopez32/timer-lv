@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { SelectGroupProps } from "reka-ui"
-import { SelectGroup } from "reka-ui"
+import type { SelectGroupProps } from "@animate-ui/vue/primitives/reka-ui"
+import { SelectGroup } from "@animate-ui/vue/primitives/reka-ui"
 
 const props = defineProps<SelectGroupProps>()
 </script>

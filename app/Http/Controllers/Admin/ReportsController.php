@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Agent;
+use App\Models\Brand;
 use App\Models\TaskType;
 use App\Models\Timer;
 use Illuminate\Http\RedirectResponse;
@@ -16,6 +18,8 @@ class ReportsController extends Controller
     public function index(Request $request): Response
     {
         $data = $request->validate([
+            'agent_id' => ['nullable', 'integer', 'exists:agents,id'],
+            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'task_type_id' => ['nullable', 'integer', 'exists:task_types,id'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
@@ -35,6 +39,20 @@ class ReportsController extends Controller
             ->withQueryString();
 
         return Inertia::render('admin/Reports', [
+            'agents' => Agent::query()
+                ->orderBy('name')
+                ->get(['id', 'name'])
+                ->map(fn (Agent $agent) => [
+                    'id' => $agent->id,
+                    'name' => $agent->name,
+                ]),
+            'brands' => Brand::query()
+                ->orderBy('name')
+                ->get(['id', 'name'])
+                ->map(fn (Brand $brand) => [
+                    'id' => $brand->id,
+                    'name' => $brand->name,
+                ]),
             'taskTypes' => TaskType::query()
                 ->with('brand:id,name')
                 ->orderBy('name')
@@ -50,7 +68,9 @@ class ReportsController extends Controller
                 ])
                 ->values(),
             'filters' => [
-                'task_type_id' => $data['task_type_id'] ?? null,
+                'agent_id' => isset($data['agent_id']) ? (int) $data['agent_id'] : null,
+                'brand_id' => isset($data['brand_id']) ? (int) $data['brand_id'] : null,
+                'task_type_id' => isset($data['task_type_id']) ? (int) $data['task_type_id'] : null,
                 'from' => $data['from'] ?? null,
                 'to' => $data['to'] ?? null,
                 'sort' => $data['sort'] ?? 'recent',
@@ -110,6 +130,8 @@ class ReportsController extends Controller
     public function export(Request $request): StreamedResponse
     {
         $data = $request->validate([
+            'agent_id' => ['nullable', 'integer', 'exists:agents,id'],
+            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'task_type_id' => ['nullable', 'integer', 'exists:task_types,id'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
@@ -146,6 +168,17 @@ class ReportsController extends Controller
 
     private function applyFilters($query, array $data)
     {
+        if (! empty($data['agent_id'])) {
+            $query->where('agent_id', $data['agent_id']);
+        }
+
+        if (! empty($data['brand_id'])) {
+            $query->whereHas(
+                'taskType',
+                fn ($taskType) => $taskType->where('brand_id', $data['brand_id']),
+            );
+        }
+
         if (! empty($data['task_type_id'])) {
             $query->where('task_type_id', $data['task_type_id']);
         }

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { NavigationMenuRootEmits, NavigationMenuRootProps } from "reka-ui"
+import type { NavigationMenuRootEmits, NavigationMenuRootProps } from "@animate-ui/vue/primitives/reka-ui"
 import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
 import {
   NavigationMenuRoot,
   useForwardPropsEmits,
-} from "reka-ui"
+} from "@animate-ui/vue/primitives/reka-ui"
 import { cn } from "@/lib/utils"
 import NavigationMenuViewport from "./NavigationMenuViewport.vue"
 

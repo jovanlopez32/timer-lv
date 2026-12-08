@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CollapsibleTriggerProps } from "reka-ui"
-import { CollapsibleTrigger } from "reka-ui"
+import type { CollapsibleTriggerProps } from "@animate-ui/vue/primitives/reka-ui"
+import { CollapsibleTrigger } from "@animate-ui/vue/primitives/reka-ui"
 
 const props = defineProps<CollapsibleTriggerProps>()
 </script>

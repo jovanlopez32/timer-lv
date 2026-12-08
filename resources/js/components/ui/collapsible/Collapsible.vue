@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CollapsibleRootEmits, CollapsibleRootProps } from "reka-ui"
-import { CollapsibleRoot, useForwardPropsEmits } from "reka-ui"
+import type { CollapsibleRootEmits, CollapsibleRootProps } from "@animate-ui/vue/primitives/reka-ui"
+import { CollapsibleRoot, useForwardPropsEmits } from "@animate-ui/vue/primitives/reka-ui"
 
 const props = defineProps<CollapsibleRootProps>()
 const emits = defineEmits<CollapsibleRootEmits>()

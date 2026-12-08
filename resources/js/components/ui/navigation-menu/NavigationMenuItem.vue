@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { NavigationMenuItemProps } from "reka-ui"
+import type { NavigationMenuItemProps } from "@animate-ui/vue/primitives/reka-ui"
 import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
-import { NavigationMenuItem } from "reka-ui"
+import { NavigationMenuItem } from "@animate-ui/vue/primitives/reka-ui"
 import { cn } from "@/lib/utils"
 
 const props = defineProps<NavigationMenuItemProps & { class?: HTMLAttributes["class"] }>()

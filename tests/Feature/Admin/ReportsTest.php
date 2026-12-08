@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\Agent;
 use App\Models\Brand;
 use App\Models\TaskType;
 use App\Models\Timer;
@@ -102,6 +103,102 @@ class ReportsTest extends TestCase
         $this->actingAs($user)
             ->get('/admin/reports?sort=agent')
             ->assertSessionHasErrors('sort');
+    }
+
+    public function test_it_lists_agents_and_projects_as_filter_options(): void
+    {
+        $user = User::factory()->create();
+
+        $agent = Agent::factory()->create(['name' => 'Zoe Agent']);
+        $brand = Brand::factory()->create(['name' => 'Zebra']);
+
+        $this->actingAs($user)
+            ->get('/admin/reports')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('agents', 1)
+                ->where('agents.0.id', $agent->id)
+                ->where('agents.0.name', 'Zoe Agent')
+                ->has('brands', 1)
+                ->where('brands.0.id', $brand->id)
+                ->where('filters.agent_id', null)
+                ->where('filters.brand_id', null),
+            );
+    }
+
+    public function test_it_filters_completed_timers_by_agent(): void
+    {
+        $user = User::factory()->create();
+
+        $mine = Agent::factory()->create();
+        $other = Agent::factory()->create();
+
+        $kept = Timer::factory()->completed(2.0)->for($mine)->create();
+        Timer::factory()->completed(3.0)->for($other)->create();
+
+        $this->actingAs($user)
+            ->get("/admin/reports?agent_id={$mine->id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.agent_id', $mine->id)
+                ->where('timers.total', 1)
+                ->where('timers.data.0.id', $kept->id)
+                ->where('totalHours', 2),
+            );
+    }
+
+    public function test_it_filters_completed_timers_by_project(): void
+    {
+        $user = User::factory()->create();
+
+        $brand = Brand::factory()->create();
+        $otherBrand = Brand::factory()->create();
+
+        $kept = Timer::factory()
+            ->completed(2.0)
+            ->for(TaskType::factory()->for($brand))
+            ->create();
+        Timer::factory()
+            ->completed(3.0)
+            ->for(TaskType::factory()->for($otherBrand))
+            ->create();
+
+        $this->actingAs($user)
+            ->get("/admin/reports?brand_id={$brand->id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.brand_id', $brand->id)
+                ->where('timers.total', 1)
+                ->where('timers.data.0.id', $kept->id),
+            );
+    }
+
+    public function test_it_rejects_an_unknown_agent_filter(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get('/admin/reports?agent_id=999')
+            ->assertSessionHasErrors('agent_id');
+    }
+
+    public function test_it_exports_only_the_filtered_agent_rows(): void
+    {
+        $user = User::factory()->create();
+
+        $agent = Agent::factory()->create();
+
+        Timer::factory()->completed(2.25)->for($agent)->create();
+        Timer::factory()->completed(9.75)->create();
+
+        $response = $this->actingAs($user)
+            ->get("/admin/reports/export?agent_id={$agent->id}")
+            ->assertOk();
+
+        $csv = $response->streamedContent();
+
+        $this->assertStringContainsString('2.25', $csv);
+        $this->assertStringNotContainsString('9.75', $csv);
     }
 
     public function test_it_exports_sorted_timers(): void

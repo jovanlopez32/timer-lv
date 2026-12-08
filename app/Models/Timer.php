@@ -54,6 +54,11 @@ class Timer extends Model
         return $this->hasMany(TimerSession::class)->orderBy('started_at');
     }
 
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(AgentTask::class)->orderBy('position')->orderBy('id');
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('completed', false)->whereNull('parked_at');

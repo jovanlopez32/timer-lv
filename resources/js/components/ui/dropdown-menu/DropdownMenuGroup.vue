@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DropdownMenuGroupProps } from "reka-ui"
-import { DropdownMenuGroup } from "reka-ui"
+import type { DropdownMenuGroupProps } from "@animate-ui/vue/primitives/reka-ui"
+import { DropdownMenuGroup } from "@animate-ui/vue/primitives/reka-ui"
 
 const props = defineProps<DropdownMenuGroupProps>()
 </script>

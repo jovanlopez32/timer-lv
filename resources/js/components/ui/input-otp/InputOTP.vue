@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue"
-import type { OTPInputEmits, OTPInputProps } from "vue-input-otp"
+import type { OTPInputEmits, OTPInputProps } from "@animate-ui/vue/primitives/input-otp"
 import { reactiveOmit } from "@vueuse/core"
-import { useForwardPropsEmits } from "reka-ui"
-import { OTPInput } from "vue-input-otp"
+import { useForwardPropsEmits } from "@animate-ui/vue/primitives/reka-ui"
+import { OTPInput } from "@animate-ui/vue/primitives/input-otp"
 import { cn } from "@/lib/utils"
 
 const props = defineProps<OTPInputProps & { class?: HTMLAttributes["class"] }>()

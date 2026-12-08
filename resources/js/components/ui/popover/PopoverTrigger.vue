@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { PopoverTriggerProps } from "reka-ui"
-import { PopoverTrigger } from "reka-ui"
+import type { PopoverTriggerProps } from "@animate-ui/vue/primitives/reka-ui"
+import { PopoverTrigger } from "@animate-ui/vue/primitives/reka-ui"
 
 const props = defineProps<PopoverTriggerProps>()
 </script>

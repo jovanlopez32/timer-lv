@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { NavigationMenuTriggerProps } from "reka-ui"
+import type { NavigationMenuTriggerProps } from "@animate-ui/vue/primitives/reka-ui"
 import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
 import { ChevronDown } from "lucide-vue-next"
 import {
   NavigationMenuTrigger,
   useForwardProps,
-} from "reka-ui"
+} from "@animate-ui/vue/primitives/reka-ui"
 import { cn } from "@/lib/utils"
 import { navigationMenuTriggerStyle } from "."
 

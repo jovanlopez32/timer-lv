@@ -40,8 +40,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('task-types', [TaskTypeController::class, 'index'])->name('task-types.index');
         Route::post('task-types', [TaskTypeController::class, 'store'])->name('task-types.store');
-        Route::patch('task-types/{taskType:id}', [TaskTypeController::class, 'update'])->name('task-types.update');
-        Route::delete('task-types/{taskType:id}', [TaskTypeController::class, 'destroy'])->name('task-types.destroy');
+        Route::patch('task-types/reorder', [TaskTypeController::class, 'reorder'])->name('task-types.reorder');
+        Route::patch('task-types/{taskType:id}', [TaskTypeController::class, 'update'])->whereNumber('taskType')->name('task-types.update');
+        Route::delete('task-types/{taskType:id}', [TaskTypeController::class, 'destroy'])->whereNumber('taskType')->name('task-types.destroy');
+        Route::delete('task-types/{taskType:id}/images/{image:id}', [TaskTypeController::class, 'destroyImage'])->whereNumber(['taskType', 'image'])->name('task-types.images.destroy');
 
         Route::get('users', [UserController::class, 'index'])->name('users.index');
         Route::post('users', [UserController::class, 'store'])->name('users.store');
@@ -59,4 +61,8 @@ Route::post('timers/{timer}/park', [PublicTimerController::class, 'park'])->name
 Route::post('timers/{timer}/unpark', [PublicTimerController::class, 'unpark'])->name('agent.timer.unpark');
 Route::post('timers/{timer}/complete', [PublicTimerController::class, 'complete'])->name('agent.timer.complete');
 Route::post('{agent}/timers', [PublicTimerController::class, 'start'])->name('agent.timer.start');
+Route::post('{agent}/tasks', [PublicTimerController::class, 'storeTasks'])->name('agent.tasks.store');
+Route::delete('{agent}/tasks', [PublicTimerController::class, 'clearTasks'])->name('agent.tasks.clear');
+Route::patch('tasks/{task}', [PublicTimerController::class, 'updateTask'])->name('agent.tasks.update');
+Route::delete('tasks/{task}', [PublicTimerController::class, 'destroyTask'])->name('agent.tasks.destroy');
 Route::get('{agent}', [PublicTimerController::class, 'show'])->name('agent.timer');

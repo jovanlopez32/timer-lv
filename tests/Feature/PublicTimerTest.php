@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Agent;
+use App\Models\AgentTask;
 use App\Models\Brand;
 use App\Models\TaskType;
 use App\Models\Timer;
@@ -345,5 +346,324 @@ class PublicTimerTest extends TestCase
         $this->assertNull($timer->parked_at);
         $this->assertFalse($timer->completed);
         $this->assertNull($timer->currentSession());
+    }
+
+    public function test_task_types_follow_the_admin_order(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create(['slug' => 'ordered-agent']);
+        TaskType::factory()->create(['brand_id' => $brand->id, 'name' => 'Zeta', 'position' => 1]);
+        TaskType::factory()->create(['brand_id' => $brand->id, 'name' => 'Alpha', 'position' => 2]);
+
+        $this->get('/ordered-agent')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('taskTypes.0.name', 'Zeta')
+                ->where('taskTypes.1.name', 'Alpha'),
+            );
+    }
+
+    public function test_task_types_expose_instructions_and_reference_images(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create(['slug' => 'docs-agent']);
+        $taskType = TaskType::factory()->create([
+            'brand_id' => $brand->id,
+            'position' => 1,
+            'instructions' => '<p>Open <strong>Figma</strong></p>',
+        ]);
+        $taskType->images()->create([
+            'path' => 'task-types/mock.png',
+            'name' => 'mock.png',
+            'position' => 1,
+        ]);
+
+        $this->get('/docs-agent')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('taskTypes.0.instructions', '<p>Open <strong>Figma</strong></p>')
+                ->where('taskTypes.0.images.0.url', '/storage/task-types/mock.png')
+                ->where('taskTypes.0.images.0.name', 'mock.png'),
+            );
+    }
+
+    public function test_task_types_expose_keywords_for_the_agent_page(): void
+    {
+        $brand = Brand::factory()->create();
+        Agent::factory()->forBrand($brand->id)->create(['slug' => 'keyword-agent']);
+        TaskType::factory()->create([
+            'brand_id' => $brand->id,
+            'position' => 1,
+            'keywords' => ['Live chat', 'Tickets'],
+        ]);
+
+        $this->get('/keyword-agent')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('taskTypes.0.keywords', ['Live chat', 'Tickets']),
+            );
+    }
+
+    public function test_it_converts_a_pasted_list_into_tasks(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create(['slug' => 'list-agent']);
+        $taskType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post('/list-agent/timers', ['task_type_id' => $taskType->id]);
+        $timer = Timer::first();
+
+        $this->post('/list-agent/tasks', [
+            'items' => ["On the header add Inventory\nAlso update the footer", 'On the homepage fix the sliders'],
+        ])->assertRedirect('/list-agent');
+
+        $this->assertSame(2, $timer->tasks()->count());
+        $this->assertDatabaseHas('agent_tasks', [
+            'timer_id' => $timer->id,
+            'agent_id' => $agent->id,
+            'body' => "On the header add Inventory\nAlso update the footer",
+            'position' => 1,
+        ]);
+        $this->assertDatabaseHas('agent_tasks', [
+            'timer_id' => $timer->id,
+            'agent_id' => $agent->id,
+            'body' => 'On the homepage fix the sliders',
+            'position' => 2,
+        ]);
+    }
+
+    public function test_a_checklist_made_before_starting_is_adopted_by_the_timer(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create(['slug' => 'eager-agent']);
+        $taskType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post('/eager-agent/tasks', ['items' => ['On the header add Inventory']])
+            ->assertRedirect('/eager-agent');
+
+        $this->assertDatabaseHas('agent_tasks', [
+            'agent_id' => $agent->id,
+            'timer_id' => null,
+            'body' => 'On the header add Inventory',
+        ]);
+
+        $this->get('/eager-agent')
+            ->assertInertia(fn ($page) => $page->has('tasks', 1));
+
+        $this->post('/eager-agent/timers', ['task_type_id' => $taskType->id]);
+
+        $timer = Timer::first();
+        $this->assertSame(1, $timer->tasks()->count());
+        $this->assertDatabaseMissing('agent_tasks', [
+            'agent_id' => $agent->id,
+            'timer_id' => null,
+        ]);
+    }
+
+    public function test_it_clears_a_pending_checklist(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+
+        $this->post("/{$agent->slug}/tasks", ['items' => ['On the header add Inventory']]);
+
+        $this->delete("/{$agent->slug}/tasks")
+            ->assertRedirect("/{$agent->slug}");
+
+        $this->assertDatabaseCount('agent_tasks', 0);
+    }
+
+    public function test_it_rejects_an_empty_task_list(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $taskType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post("/{$agent->slug}/timers", ['task_type_id' => $taskType->id]);
+
+        $this->post("/{$agent->slug}/tasks", ['items' => []])
+            ->assertSessionHasErrors('items');
+
+        $this->assertDatabaseCount('agent_tasks', 0);
+    }
+
+    public function test_it_saves_task_notes_and_completion(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $timer = Timer::factory()->create(['agent_id' => $agent->id]);
+        $task = AgentTask::factory()->create([
+            'timer_id' => $timer->id,
+            'agent_id' => $agent->id,
+        ]);
+
+        $this->patch("/tasks/{$task->id}", [
+            'notes' => 'Use the mock-up from the client.',
+            'completed' => true,
+        ])->assertRedirect("/{$agent->slug}");
+
+        $task->refresh();
+        $this->assertSame('Use the mock-up from the client.', $task->notes);
+        $this->assertTrue($task->completed);
+    }
+
+    public function test_it_deletes_a_single_task(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $timer = Timer::factory()->create(['agent_id' => $agent->id]);
+        $task = AgentTask::factory()->create([
+            'timer_id' => $timer->id,
+            'agent_id' => $agent->id,
+        ]);
+
+        $this->delete("/tasks/{$task->id}")
+            ->assertRedirect("/{$agent->slug}");
+
+        $this->assertDatabaseMissing('agent_tasks', ['id' => $task->id]);
+    }
+
+    public function test_it_clears_the_checklist_of_the_active_task(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $timer = Timer::factory()->create(['agent_id' => $agent->id]);
+        AgentTask::factory()->count(3)->create([
+            'timer_id' => $timer->id,
+            'agent_id' => $agent->id,
+        ]);
+        $otherAgentTask = AgentTask::factory()->create();
+
+        $this->delete("/{$agent->slug}/tasks")
+            ->assertRedirect("/{$agent->slug}");
+
+        $this->assertSame(0, $timer->tasks()->count());
+        $this->assertDatabaseHas('agent_tasks', ['id' => $otherAgentTask->id]);
+    }
+
+    public function test_the_timer_page_exposes_the_checklist(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create(['slug' => 'checklist-agent']);
+        $timer = Timer::factory()->create(['agent_id' => $agent->id]);
+        AgentTask::factory()->create([
+            'timer_id' => $timer->id,
+            'agent_id' => $agent->id,
+            'body' => 'On the header add Inventory',
+            'notes' => 'Use DS mock-up',
+            'position' => 1,
+        ]);
+
+        $this->get('/checklist-agent')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('tasks', 1)
+                ->where('tasks.0.body', 'On the header add Inventory')
+                ->where('tasks.0.notes', 'Use DS mock-up')
+                ->where('tasks.0.completed', false),
+            );
+    }
+
+    public function test_a_parked_task_hides_its_checklist_but_keeps_it(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $taskType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post("/{$agent->slug}/timers", ['task_type_id' => $taskType->id]);
+        $timer = Timer::first();
+        AgentTask::factory()->create([
+            'timer_id' => $timer->id,
+            'agent_id' => $agent->id,
+        ]);
+
+        $this->get("/{$agent->slug}")
+            ->assertInertia(fn ($page) => $page->has('tasks', 1));
+
+        $this->post("/timers/{$timer->id}/pause");
+        $this->post("/timers/{$timer->id}/park");
+
+        $this->get("/{$agent->slug}")
+            ->assertInertia(fn ($page) => $page->has('tasks', 0));
+
+        $this->assertSame(1, $timer->tasks()->count());
+
+        $this->post("/timers/{$timer->id}/unpark");
+
+        $this->get("/{$agent->slug}")
+            ->assertInertia(fn ($page) => $page->has('tasks', 1));
+    }
+
+    public function test_parking_a_task_takes_the_pending_list_with_it(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $taskType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post("/{$agent->slug}/timers", ['task_type_id' => $taskType->id]);
+        $timer = Timer::first();
+
+        // A list pasted while no timer is running stays pending; parking the
+        // task takes it along so the checklist hides from the page.
+        $pending = AgentTask::factory()->create([
+            'agent_id' => $agent->id,
+            'timer_id' => null,
+        ]);
+
+        $this->post("/timers/{$timer->id}/pause");
+        $this->post("/timers/{$timer->id}/park");
+
+        $this->assertSame($timer->id, $pending->fresh()->timer_id);
+
+        $this->get("/{$agent->slug}")
+            ->assertInertia(fn ($page) => $page->has('tasks', 0));
+
+        $this->post("/timers/{$timer->id}/unpark");
+
+        $this->get("/{$agent->slug}")
+            ->assertInertia(fn ($page) => $page->has('tasks', 1));
+    }
+
+    public function test_a_completed_task_hides_its_checklist_but_keeps_it(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $timer = Timer::factory()->create(['agent_id' => $agent->id]);
+        AgentTask::factory()->create([
+            'timer_id' => $timer->id,
+            'agent_id' => $agent->id,
+        ]);
+
+        $this->post("/timers/{$timer->id}/complete");
+
+        $this->get("/{$agent->slug}")
+            ->assertInertia(fn ($page) => $page->has('tasks', 0));
+
+        $this->assertSame(1, $timer->tasks()->count());
+    }
+
+    public function test_each_task_keeps_its_own_checklist(): void
+    {
+        $brand = Brand::factory()->create();
+        $agent = Agent::factory()->forBrand($brand->id)->create();
+        $firstType = TaskType::factory()->create(['brand_id' => $brand->id]);
+        $secondType = TaskType::factory()->create(['brand_id' => $brand->id]);
+
+        $this->post("/{$agent->slug}/timers", ['task_type_id' => $firstType->id]);
+        $first = Timer::first();
+        AgentTask::factory()->create([
+            'timer_id' => $first->id,
+            'agent_id' => $agent->id,
+            'body' => 'Only for the first task',
+        ]);
+
+        $this->post("/timers/{$first->id}/pause");
+        $this->post("/timers/{$first->id}/park");
+        $this->post("/{$agent->slug}/timers", ['task_type_id' => $secondType->id]);
+
+        $this->get("/{$agent->slug}")
+            ->assertInertia(fn ($page) => $page->has('tasks', 0));
+
+        $this->assertSame(1, $first->tasks()->count());
     }
 }

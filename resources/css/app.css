@@ -92,7 +92,8 @@
 :root {
     --background: hsl(0 0% 100%);
     --foreground: hsl(0 0% 3.9%);
-    --card: hsl(0 0% 100%);
+    /* Cards have no border or shadow: the tinted surface is the contrast. */
+    --card: hsl(0 0% 96.1%);
     --card-foreground: hsl(0 0% 3.9%);
     --popover: hsl(0 0% 100%);
     --popover-foreground: hsl(0 0% 3.9%);
@@ -124,12 +125,14 @@
     --sidebar-border: hsl(0 0% 91%);
     --sidebar-ring: hsl(217.2 91.2% 59.8%);
     --sidebar: hsl(0 0% 98%);
+    --scrollbar-thumb: hsl(0 0% 78%);
+    --scrollbar-thumb-hover: hsl(0 0% 60%);
 }
 
 .dark {
     --background: hsl(0 0% 3.9%);
     --foreground: hsl(0 0% 98%);
-    --card: hsl(0 0% 3.9%);
+    --card: hsl(0 0% 10%);
     --card-foreground: hsl(0 0% 98%);
     --popover: hsl(0 0% 3.9%);
     --popover-foreground: hsl(0 0% 98%);
@@ -160,6 +163,8 @@
     --sidebar-border: hsl(0 0% 15.9%);
     --sidebar-ring: hsl(217.2 91.2% 59.8%);
     --sidebar: hsl(240 5.9% 10%);
+    --scrollbar-thumb: hsl(0 0% 27%);
+    --scrollbar-thumb-hover: hsl(0 0% 38%);
 }
 
 @layer base {
@@ -169,4 +174,66 @@
     body {
         @apply bg-background text-foreground;
     }
+}
+
+/*
+  Thin, quiet scrollbars everywhere: the project has scrolled areas inside
+  cards, dialogs, the PiP window and the tables, and the default OS bars are
+  heavy enough to break the layout rhythm.
+*/
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-color: var(--scrollbar-thumb);
+    background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+}
+
+/* A new checklist item flashes once so the addition is visible, then settles
+   into the normal card. */
+@keyframes checklist-arrive {
+    0% {
+        background-color: color-mix(in oklab, var(--primary) 14%, transparent);
+        box-shadow: 0 0 0 2px
+            color-mix(in oklab, var(--primary) 40%, transparent);
+    }
+    100% {
+        background-color: transparent;
+        box-shadow: 0 0 0 0 transparent;
+    }
+}
+
+/* Theme changes run inside a View Transition (see useAppearance): the default
+   cross-fade is disabled so the JS-driven clip-path circle growing from the
+   toggle is the only motion on screen. */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+    z-index: 1;
+}
+
+::view-transition-new(root) {
+    z-index: 9999;
 }

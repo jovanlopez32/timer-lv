@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { Form, Head, Link, router } from '@inertiajs/vue3';
-import { Copy, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-vue-next';
-import { ref } from 'vue';
+import {
+    Check,
+    Copy,
+    Pencil,
+    Plus,
+    Search,
+    Trash2,
+    TriangleAlert,
+    X,
+} from 'lucide-vue-next';
+import { computed, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -19,11 +29,11 @@ import {
     Table,
     TableBody,
     TableCell,
-    TableEmpty,
     TableHead,
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { copyText } from '@/lib/clipboard';
 import { dashboard } from '@/routes';
 
 type Brand = { id: number; name: string; color: string };
@@ -37,7 +47,7 @@ type Agent = {
     created_at: string;
 };
 
-defineProps<{ agents: Agent[]; brands: Brand[] }>();
+const props = defineProps<{ agents: Agent[]; brands: Brand[] }>();
 
 defineOptions({
     layout: {
@@ -49,7 +59,40 @@ defineOptions({
     },
 });
 
+const search = ref('');
+const brandFilter = ref<number | null>(null);
+
+const filteredAgents = computed(() => {
+    const term = search.value.trim().toLowerCase();
+
+    return props.agents.filter((agent) => {
+        const matchesBrand =
+            brandFilter.value === null ||
+            agent.brand_ids.includes(brandFilter.value);
+        const matchesSearch =
+            term === '' ||
+            agent.name.toLowerCase().includes(term) ||
+            agent.slug.toLowerCase().includes(term);
+
+        return matchesBrand && matchesSearch;
+    });
+});
+
+// One section per brand so each team reads as its own block; an agent tagged
+// with several brands intentionally shows up in each of them.
+const groups = computed(() =>
+    props.brands
+        .map((brand) => ({
+            brand,
+            agents: filteredAgents.value.filter((agent) =>
+                agent.brand_ids.includes(brand.id),
+            ),
+        }))
+        .filter((group) => group.agents.length > 0),
+);
+
 const justCopied = ref<number | null>(null);
+const copyFailed = ref<number | null>(null);
 const editing = ref<Agent | null>(null);
 const deleting = ref<Agent | null>(null);
 
@@ -57,9 +100,9 @@ const createOpen = ref(false);
 const newBrandIds = ref<number[]>([]);
 const editBrandIds = ref<number[]>([]);
 
-// Brands act like tags here: click to add/remove from the selection.
 const toggleBrand = (selected: number[], brandId: number) => {
     const index = selected.indexOf(brandId);
+
     if (index === -1) {
         selected.push(brandId);
     } else {
@@ -75,13 +118,20 @@ const openCreate = () => {
 const publicUrl = (slug: string) => `${window.location.origin}/${slug}`;
 
 const copyLink = async (agent: Agent) => {
-    await navigator.clipboard.writeText(publicUrl(agent.slug));
+    const copied = await copyText(publicUrl(agent.slug));
+
+    if (!copied) {
+        copyFailed.value = agent.id;
+
+        return;
+    }
+
     justCopied.value = agent.id;
     window.setTimeout(() => {
         if (justCopied.value === agent.id) {
             justCopied.value = null;
         }
-    }, 1500);
+    }, 1600);
 };
 
 const destroy = (agent: Agent) => {
@@ -102,18 +152,23 @@ const openEdit = (agent: Agent) => {
     editing.value = agent;
     editBrandIds.value = [...agent.brand_ids];
 };
+
+const clearFilters = () => {
+    search.value = '';
+    brandFilter.value = null;
+};
 </script>
 
 <template>
     <Head title="Agents" />
 
     <div class="flex flex-1 flex-col gap-6 p-6">
-        <header class="flex items-start justify-between gap-4">
+        <header class="flex flex-wrap items-start justify-between gap-4">
             <div>
                 <h1 class="text-2xl font-semibold">Agents</h1>
                 <p class="text-sm text-muted-foreground">
-                    Create an agent, tag it with one or more brands, and
-                    share their public timer link.
+                    Grouped by brand. Copy a public link and share it with the
+                    person tracking their time.
                 </p>
             </div>
             <Button v-if="brands.length > 0" @click="openCreate">
@@ -136,101 +191,208 @@ const openEdit = (agent: Agent) => {
             before adding agents.
         </section>
 
-        <section
-            v-if="brands.length > 0"
-            class="overflow-x-auto rounded-lg border text-card-foreground"
-        >
-            <Table class="min-w-[760px]">
-                <TableHeader>
-                    <TableRow>
-                        <TableHead class="px-5">Name</TableHead>
-                        <TableHead class="px-5">Brands</TableHead>
-                        <TableHead class="px-5">Public link</TableHead>
-                        <TableHead class="w-72 px-5 text-right"
-                            >Actions</TableHead
-                        >
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                    <TableEmpty v-if="agents.length === 0" :colspan="4">
-                        No agents yet.
-                    </TableEmpty>
-                    <TableRow v-for="agent in agents" :key="agent.id">
-                        <TableCell class="px-5 py-4 font-medium">
-                            {{ agent.name }}
-                        </TableCell>
-                        <TableCell class="px-5 py-4">
-                            <div
-                                v-if="agent.brands.length > 0"
-                                class="flex flex-wrap gap-1.5"
+        <template v-else>
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="relative w-full sm:max-w-xs">
+                    <Search
+                        class="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                    />
+                    <Input
+                        v-model="search"
+                        placeholder="Search agents…"
+                        class="pl-8"
+                        autocomplete="off"
+                    />
+                    <button
+                        v-if="search"
+                        type="button"
+                        class="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        title="Clear search"
+                        @click="search = ''"
+                    >
+                        <X class="h-4 w-4" />
+                        <span class="sr-only">Clear search</span>
+                    </button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button
+                        type="button"
+                        :class="[
+                            'rounded-full border px-3 py-1 text-xs font-medium transition',
+                            brandFilter === null
+                                ? 'bg-accent text-accent-foreground'
+                                : 'text-muted-foreground hover:text-foreground',
+                        ]"
+                        @click="brandFilter = null"
+                    >
+                        All teams
+                    </button>
+                    <button
+                        v-for="brand in brands"
+                        :key="brand.id"
+                        type="button"
+                        :class="[
+                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
+                            brandFilter === brand.id
+                                ? 'bg-accent text-accent-foreground'
+                                : 'text-muted-foreground hover:text-foreground',
+                        ]"
+                        :style="
+                            brandFilter === brand.id
+                                ? { borderColor: brand.color }
+                                : undefined
+                        "
+                        @click="brandFilter = brand.id"
+                    >
+                        <span
+                            class="h-2 w-2 shrink-0 rounded-full"
+                            :style="{ backgroundColor: brand.color }"
+                        />
+                        {{ brand.name }}
+                    </button>
+                </div>
+
+                <span class="ml-auto text-xs text-muted-foreground">
+                    {{ filteredAgents.length }} of {{ agents.length }}
+                </span>
+            </div>
+
+            <section
+                v-if="filteredAgents.length === 0"
+                class="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground"
+            >
+                No agents match these filters.
+                <button
+                    type="button"
+                    class="ml-1 font-medium text-primary hover:underline"
+                    @click="clearFilters"
+                >
+                    Clear filters
+                </button>
+            </section>
+
+            <section
+                v-for="group in groups"
+                :key="group.brand.id"
+                class="space-y-2"
+            >
+                <div class="flex items-center gap-2">
+                    <span
+                        class="h-2.5 w-2.5 rounded-full"
+                        :style="{ backgroundColor: group.brand.color }"
+                    />
+                    <h2 class="text-sm font-semibold">
+                        {{ group.brand.name }}
+                    </h2>
+                    <span class="text-xs text-muted-foreground">
+                        {{ group.agents.length }}
+                        {{ group.agents.length === 1 ? 'agent' : 'agents' }}
+                    </span>
+                </div>
+
+                <div
+                    class="overflow-x-auto rounded-xl border-2 text-card-foreground"
+                    :style="{ borderColor: group.brand.color }"
+                >
+                    <Table class="min-w-[760px]">
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead class="px-5">Name</TableHead>
+                                <TableHead class="px-5">Brands</TableHead>
+                                <TableHead class="px-5">Public link</TableHead>
+                                <TableHead class="w-80 px-5 text-right">
+                                    Actions
+                                </TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            <TableRow
+                                v-for="agent in group.agents"
+                                :key="agent.id"
                             >
-                                <span
-                                    v-for="brand in agent.brands"
-                                    :key="brand.id"
-                                    class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
-                                >
-                                    <span
-                                        class="h-2 w-2 shrink-0 rounded-full"
-                                        :style="{
-                                            backgroundColor: brand.color,
-                                        }"
-                                    />
-                                    {{ brand.name }}
-                                </span>
-                            </div>
-                            <span v-else class="text-muted-foreground">—</span>
-                        </TableCell>
-                        <TableCell class="px-5 py-4">
-                            <Link
-                                :href="`/${agent.slug}`"
-                                class="font-mono text-sm text-primary hover:underline"
-                            >
-                                /{{ agent.slug }}
-                            </Link>
-                        </TableCell>
-                        <TableCell class="px-5 py-4 text-right">
-                            <div class="flex justify-end gap-2">
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    @click="copyLink(agent)"
-                                    :title="
-                                        justCopied === agent.id
-                                            ? 'Copied!'
-                                            : 'Copy link'
-                                    "
-                                >
-                                    <Copy class="mr-2 h-4 w-4" />
-                                    {{
-                                        justCopied === agent.id
-                                            ? 'Copied'
-                                            : 'Copy'
-                                    }}
-                                </Button>
-                                <Button
-                                    variant="default"
-                                    size="sm"
-                                    @click="openEdit(agent)"
-                                    title="Edit"
-                                >
-                                    <Pencil class="mr-2 h-4 w-4" />
-                                    Edit
-                                </Button>
-                                <Button
-                                    variant="destructive"
-                                    size="sm"
-                                    @click="destroy(agent)"
-                                    title="Delete"
-                                >
-                                    <Trash2 class="mr-2 h-4 w-4" />
-                                    Delete
-                                </Button>
-                            </div>
-                        </TableCell>
-                    </TableRow>
-                </TableBody>
-            </Table>
-        </section>
+                                <TableCell class="px-5 py-4 font-medium">
+                                    {{ agent.name }}
+                                </TableCell>
+                                <TableCell class="px-5 py-4">
+                                    <div class="flex flex-wrap gap-1.5">
+                                        <span
+                                            v-for="brand in agent.brands"
+                                            :key="brand.id"
+                                            class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
+                                        >
+                                            <span
+                                                class="h-2 w-2 shrink-0 rounded-full"
+                                                :style="{
+                                                    backgroundColor:
+                                                        brand.color,
+                                                }"
+                                            />
+                                            {{ brand.name }}
+                                        </span>
+                                    </div>
+                                </TableCell>
+                                <TableCell class="px-5 py-4">
+                                    <Link
+                                        :href="`/${agent.slug}`"
+                                        class="font-mono text-sm text-primary hover:underline"
+                                    >
+                                        /{{ agent.slug }}
+                                    </Link>
+                                </TableCell>
+                                <TableCell class="px-5 py-4 text-right">
+                                    <div class="flex justify-end gap-2">
+                                        <Button
+                                            :variant="
+                                                justCopied === agent.id
+                                                    ? 'secondary'
+                                                    : 'outline'
+                                            "
+                                            size="sm"
+                                            :title="
+                                                copyFailed === agent.id
+                                                    ? 'Copy failed — select the link manually'
+                                                    : 'Copy public link'
+                                            "
+                                            @click="copyLink(agent)"
+                                        >
+                                            <Check
+                                                v-if="justCopied === agent.id"
+                                                class="h-4 w-4 text-emerald-500"
+                                            />
+                                            <Copy v-else class="h-4 w-4" />
+                                            {{
+                                                justCopied === agent.id
+                                                    ? 'Copied'
+                                                    : 'Copy URL'
+                                            }}
+                                        </Button>
+                                        <Button
+                                            variant="default"
+                                            size="sm"
+                                            title="Edit"
+                                            @click="openEdit(agent)"
+                                        >
+                                            <Pencil class="h-4 w-4" />
+                                            Edit
+                                        </Button>
+                                        <Button
+                                            variant="destructive"
+                                            size="sm"
+                                            title="Delete"
+                                            @click="destroy(agent)"
+                                        >
+                                            <Trash2 class="h-4 w-4" />
+                                            Delete
+                                        </Button>
+                                    </div>
+                                </TableCell>
+                            </TableRow>
+                        </TableBody>
+                    </Table>
+                </div>
+            </section>
+        </template>
 
         <Dialog v-model:open="createOpen">
             <DialogContent class="sm:max-w-md">
@@ -257,25 +419,34 @@ const openEdit = (agent: Agent) => {
                     </div>
                     <div class="grid gap-2">
                         <Label>Brands</Label>
-                        <div class="flex flex-wrap gap-2">
-                            <button
+                        <div class="grid gap-2">
+                            <Label
                                 v-for="brand in brands"
                                 :key="brand.id"
-                                type="button"
-                                @click="toggleBrand(newBrandIds, brand.id)"
-                                :class="[
-                                    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
+                                class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-normal"
+                                :style="
                                     newBrandIds.includes(brand.id)
-                                        ? 'ring-2 ring-primary ring-offset-1 ring-offset-background'
-                                        : 'opacity-60 hover:opacity-100',
-                                ]"
+                                        ? { borderColor: brand.color }
+                                        : undefined
+                                "
                             >
+                                <Checkbox
+                                    :model-value="
+                                        newBrandIds.includes(brand.id)
+                                    "
+                                    @click.stop
+                                    @update:model-value="
+                                        toggleBrand(newBrandIds, brand.id)
+                                    "
+                                />
                                 <span
                                     class="h-2 w-2 shrink-0 rounded-full"
-                                    :style="{ backgroundColor: brand.color }"
+                                    :style="{
+                                        backgroundColor: brand.color,
+                                    }"
                                 />
                                 {{ brand.name }}
-                            </button>
+                            </Label>
                         </div>
                         <input
                             v-for="id in newBrandIds"
@@ -331,25 +502,34 @@ const openEdit = (agent: Agent) => {
                     </div>
                     <div class="grid gap-2">
                         <Label>Brands</Label>
-                        <div class="flex flex-wrap gap-2">
-                            <button
+                        <div class="grid gap-2">
+                            <Label
                                 v-for="brand in brands"
                                 :key="brand.id"
-                                type="button"
-                                @click="toggleBrand(editBrandIds, brand.id)"
-                                :class="[
-                                    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
+                                class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-normal"
+                                :style="
                                     editBrandIds.includes(brand.id)
-                                        ? 'ring-2 ring-primary ring-offset-1 ring-offset-background'
-                                        : 'opacity-60 hover:opacity-100',
-                                ]"
+                                        ? { borderColor: brand.color }
+                                        : undefined
+                                "
                             >
+                                <Checkbox
+                                    :model-value="
+                                        editBrandIds.includes(brand.id)
+                                    "
+                                    @click.stop
+                                    @update:model-value="
+                                        toggleBrand(editBrandIds, brand.id)
+                                    "
+                                />
                                 <span
                                     class="h-2 w-2 shrink-0 rounded-full"
-                                    :style="{ backgroundColor: brand.color }"
+                                    :style="{
+                                        backgroundColor: brand.color,
+                                    }"
                                 />
                                 {{ brand.name }}
-                            </button>
+                            </Label>
                         </div>
                         <input
                             v-for="id in editBrandIds"

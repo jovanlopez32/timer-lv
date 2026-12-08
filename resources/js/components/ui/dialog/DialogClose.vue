@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DialogCloseProps } from "reka-ui"
-import { DialogClose } from "reka-ui"
+import type { DialogCloseProps } from "@animate-ui/vue/primitives/reka-ui"
+import { DialogClose } from "@animate-ui/vue/primitives/reka-ui"
 
 const props = defineProps<DialogCloseProps>()
 </script>

@@ -29,4 +29,9 @@ class Agent extends Model
     {
         return $this->hasMany(Timer::class);
     }
+
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(AgentTask::class)->orderBy('position')->orderBy('id');
+    }
 }

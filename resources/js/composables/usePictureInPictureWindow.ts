@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, shallowRef } from 'vue';
+import { onMounted, onScopeDispose, ref, shallowRef } from 'vue';
 
 type RequestWindowOptions = {
     width?: number;
@@ -19,13 +19,19 @@ declare global {
 }
 
 export function usePictureInPictureWindow() {
-    const isSupported =
-        typeof window !== 'undefined' &&
-        'documentPictureInPicture' in window;
+    // Resolved after mount: the server render has no `window`, and detecting it
+    // during setup would make the hydration markup differ from the client's.
+    const isSupported = ref(false);
 
     const isOpen = ref(false);
     const pipBody = shallowRef<HTMLElement | null>(null);
-    let pipWindow: Window | null = null;
+    const pipWindow = shallowRef<Window | null>(null);
+
+    onMounted(() => {
+        isSupported.value =
+            typeof window !== 'undefined' &&
+            'documentPictureInPicture' in window;
+    });
 
     // The PiP window is a separate document, so Tailwind utility rules and
     // CSS variables from the parent must be cloned into it manually.
@@ -42,6 +48,7 @@ export function usePictureInPictureWindow() {
                 if (!sheet.href) {
                     continue;
                 }
+
                 const link = target.document.createElement('link');
                 link.rel = 'stylesheet';
                 link.type = sheet.type;
@@ -53,28 +60,39 @@ export function usePictureInPictureWindow() {
     };
 
     const handleClose = () => {
-        pipWindow = null;
+        pipWindow.value = null;
         pipBody.value = null;
         isOpen.value = false;
     };
 
     const close = () => {
-        if (pipWindow) {
-            pipWindow.close();
+        if (pipWindow.value) {
+            pipWindow.value.close();
         }
+
         handleClose();
     };
 
-    const open = async (options: RequestWindowOptions = {}) => {
-        if (!isSupported || isOpen.value) {
-            return;
+    const open = async (
+        options: RequestWindowOptions = {},
+    ): Promise<boolean> => {
+        if (!isSupported.value || isOpen.value) {
+            return false;
         }
 
-        const target = await window.documentPictureInPicture!.requestWindow({
-            width: 360,
-            height: 260,
-            ...options,
-        });
+        let target: Window;
+
+        try {
+            target = await window.documentPictureInPicture!.requestWindow({
+                width: 380,
+                height: 340,
+                ...options,
+            });
+        } catch {
+            // Chrome refuses while another PiP window is opening, so the
+            // caller keeps its in-page fallback instead of an unhandled error.
+            return false;
+        }
 
         copyStyles(target);
 
@@ -90,9 +108,11 @@ export function usePictureInPictureWindow() {
 
         target.addEventListener('pagehide', handleClose);
 
-        pipWindow = target;
+        pipWindow.value = target;
         pipBody.value = target.document.body;
         isOpen.value = true;
+
+        return true;
     };
 
     onScopeDispose(() => {
@@ -103,6 +123,7 @@ export function usePictureInPictureWindow() {
         isSupported,
         isOpen,
         pipBody,
+        pipWindow,
         open,
         close,
     };

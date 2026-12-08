@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SelectItemProps } from "reka-ui"
+import type { SelectItemProps } from "@animate-ui/vue/primitives/reka-ui"
 import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
 import { Check } from "lucide-vue-next"
@@ -8,7 +8,7 @@ import {
   SelectItemIndicator,
   SelectItemText,
   useForwardProps,
-} from "reka-ui"
+} from "@animate-ui/vue/primitives/reka-ui"
 import { cn } from "@/lib/utils"
 
 const props = defineProps<SelectItemProps & { class?: HTMLAttributes["class"] }>()
