@@ -19,6 +19,7 @@ import {
     onBeforeUnmount,
     onMounted,
     ref,
+    shallowRef,
     watch,
 } from 'vue';
 import {
@@ -56,6 +57,7 @@ const props = defineProps<{
     agentSlug: string;
     tasks: AgentTask[];
     accent?: string;
+    windowed?: boolean;
 }>();
 
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/;
@@ -207,10 +209,64 @@ let dockingToPage = false;
 // window any other way (its own close button) docks it back into the page.
 let closingChecklist = false;
 
+// Document PiP needs a secure context, so on the plain-http intranet site
+// the checklist floats in a small real window instead. It stays interactive,
+// and being a normal page it renders dialogs and copies to the clipboard too.
+const popupWindow = shallowRef<Window | null>(null);
+let popupPollId: number | null = null;
+
+const canFloat = computed(() => !props.windowed);
+const floatingOpen = computed(
+    () => pipOpen.value || popupWindow.value !== null,
+);
+const floatingLayout = computed(() => pipOpen.value || props.windowed === true);
+
+// Mutations sent from the popped-out window carry a marker so the server
+// redirects back to the window page instead of the full timer.
+const mutationHeaders = (): Record<string, string> =>
+    props.windowed ? { 'X-Tasks-Window': 'true' } : {};
+
+const stopPopupPolling = () => {
+    if (popupPollId !== null) {
+        window.clearInterval(popupPollId);
+        popupPollId = null;
+    }
+};
+
+const watchPopup = () => {
+    stopPopupPolling();
+
+    popupPollId = window.setInterval(() => {
+        if (popupWindow.value === null || popupWindow.value.closed) {
+            stopPopupPolling();
+            popupWindow.value = null;
+
+            if (!closingChecklist) {
+                // Dismissing the floating window docks the checklist back
+                // into the page instead of vanishing with the message.
+                open.value = true;
+            }
+
+            dockingToPage = false;
+            closingChecklist = false;
+
+            // The window kept working while this page stood still, so pull
+            // its edits in before the docked list renders.
+            router.reload({ only: ['tasks'] });
+        }
+    }, 1000);
+};
+
 const dockToPage = () => {
     if (pipOpen.value) {
         dockingToPage = true;
         closeChecklistWindow();
+        window.focus();
+    }
+
+    if (popupWindow.value) {
+        dockingToPage = true;
+        popupWindow.value.close();
         window.focus();
     }
 
@@ -220,17 +276,43 @@ const dockToPage = () => {
 const popOut = async () => {
     open.value = true;
 
-    if (!pipSupported.value || pipOpen.value) {
+    if (floatingOpen.value) {
         return;
     }
 
-    await openChecklistWindow({ width: 420, height: 620 });
+    if (pipSupported.value) {
+        await openChecklistWindow({ width: 420, height: 620 });
+
+        return;
+    }
+
+    const win = window.open(
+        `/${props.agentSlug}/tasks-window`,
+        `agent-${props.agentSlug}-tasks`,
+        'popup=yes,width=420,height=620',
+    );
+
+    if (win) {
+        popupWindow.value = win;
+        watchPopup();
+    }
 };
 
 const closeChecklist = () => {
+    if (props.windowed) {
+        window.close();
+
+        return;
+    }
+
     if (pipOpen.value) {
         closingChecklist = true;
         closeChecklistWindow();
+    }
+
+    if (popupWindow.value) {
+        closingChecklist = true;
+        popupWindow.value.close();
     }
 
     open.value = false;
@@ -273,6 +355,7 @@ const convert = () => {
             preserveScroll: true,
             preserveState: true,
             only: ['tasks'],
+            headers: mutationHeaders(),
             onSuccess: () => {
                 addOpen.value = false;
                 draft.value = '';
@@ -295,6 +378,7 @@ const toggle = (item: AgentTask, completed: boolean) => {
             preserveScroll: true,
             preserveState: true,
             only: ['tasks'],
+            headers: mutationHeaders(),
         },
     );
 };
@@ -307,6 +391,7 @@ const persistNotes = (item: AgentTask) => {
             preserveScroll: true,
             preserveState: true,
             only: ['tasks'],
+            headers: mutationHeaders(),
             onFinish: () => {
                 dirtyIds.delete(item.id);
             },
@@ -337,6 +422,7 @@ const remove = (item: AgentTask) => {
         preserveScroll: true,
         preserveState: true,
         only: ['tasks'],
+        headers: mutationHeaders(),
     });
 };
 
@@ -345,6 +431,7 @@ const clearAll = () => {
         preserveScroll: true,
         preserveState: true,
         only: ['tasks'],
+        headers: mutationHeaders(),
     });
 };
 
@@ -454,7 +541,9 @@ onMounted(() => {
     mounted.value = true;
 
     // An existing checklist opens on its own: no click to find it again.
-    if (items.value.length > 0) {
+    // The popped-out window has nothing else to show, so it opens even when
+    // the list is empty (its empty state offers "Add list").
+    if (items.value.length > 0 || props.windowed) {
         open.value = true;
     }
 });
@@ -467,12 +556,16 @@ onBeforeUnmount(() => {
     items.value
         .filter((item) => dirtyIds.has(item.id))
         .forEach((item) => persistNotes(item));
+
+    // The floating window is self-sufficient and outlives this page, so
+    // only stop watching it here.
+    stopPopupPolling();
 });
 </script>
 
 <template>
     <div class="space-y-3">
-        <div class="flex items-center justify-between">
+        <div v-if="!windowed" class="flex items-center justify-between">
             <h2
                 class="text-xs font-semibold tracking-wider text-muted-foreground uppercase"
             >
@@ -483,7 +576,7 @@ onBeforeUnmount(() => {
             </span>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div v-if="!windowed" class="flex items-center gap-2">
             <!-- Once the list exists the button edits it instead of asking for
             a new paste: adding another list lives in the checklist panel. -->
             <Button
@@ -520,29 +613,29 @@ onBeforeUnmount(() => {
                 <span class="sr-only">Add another list</span>
             </Button>
             <Button
-                v-if="pipSupported && items.length > 0"
+                v-if="canFloat && items.length > 0"
                 type="button"
                 variant="outline"
                 size="icon-sm"
                 :title="
-                    pipOpen
+                    floatingOpen
                         ? 'Bring the checklist back to this page'
                         : 'Open the checklist in a floating window'
                 "
-                @click="pipOpen ? dockToPage() : popOut()"
+                @click="floatingOpen ? dockToPage() : popOut()"
             >
-                <Minimize2 v-if="pipOpen" class="h-3.5 w-3.5" />
+                <Minimize2 v-if="floatingOpen" class="h-3.5 w-3.5" />
                 <PictureInPicture2 v-else class="h-3.5 w-3.5" />
                 <span class="sr-only">
                     {{
-                        pipOpen
+                        floatingOpen
                             ? 'Bring the checklist back to this page'
                             : 'Open the checklist in a floating window'
                     }}
                 </span>
             </Button>
             <Button
-                v-if="open && !pipOpen"
+                v-if="open && !floatingOpen"
                 type="button"
                 variant="ghost"
                 size="icon-sm"
@@ -603,7 +696,7 @@ onBeforeUnmount(() => {
         <!-- Popped out, the card keeps its size with a message instead of
         collapsing, exactly like the timer does. -->
         <div
-            v-if="open && pipOpen"
+            v-if="open && floatingOpen"
             class="space-y-3 rounded-2xl bg-background px-4 py-10 text-center"
         >
             <p class="text-xs text-muted-foreground">
@@ -630,17 +723,17 @@ onBeforeUnmount(() => {
                 leave-to-class="translate-y-2 opacity-0"
             >
                 <aside
-                    v-if="open"
+                    v-if="open && popupWindow === null"
                     :class="[
                         'flex flex-col overflow-hidden text-card-foreground',
-                        pipOpen
+                        floatingLayout
                             ? 'h-dvh w-full bg-background'
                             : 'h-[30rem] max-h-[calc(100dvh-14rem)] rounded-2xl bg-background',
                     ]"
                     aria-label="Task checklist"
                 >
                     <header
-                        v-if="pipOpen"
+                        v-if="floatingLayout"
                         class="flex items-start gap-3 px-4 pt-3 pb-2 sm:px-5"
                     >
                         <div class="min-w-0 flex-1">
@@ -656,7 +749,7 @@ onBeforeUnmount(() => {
                             </div>
                             <p class="mt-0.5 text-[11px] text-muted-foreground">
                                 {{
-                                    pipOpen
+                                    floatingLayout
                                         ? 'Floating window · notes save automatically'
                                         : 'Notes save automatically'
                                 }}
@@ -664,20 +757,23 @@ onBeforeUnmount(() => {
                         </div>
                         <div class="flex shrink-0 items-center">
                             <Button
-                                v-if="pipSupported"
+                                v-if="canFloat"
                                 type="button"
                                 variant="outline"
                                 size="sm"
                                 :title="
-                                    pipOpen
+                                    floatingOpen
                                         ? 'Bring the checklist back to this page'
                                         : 'Open the checklist in a floating window'
                                 "
-                                @click="pipOpen ? dockToPage() : popOut()"
+                                @click="floatingOpen ? dockToPage() : popOut()"
                             >
-                                <Minimize2 v-if="pipOpen" class="h-3.5 w-3.5" />
+                                <Minimize2
+                                    v-if="floatingOpen"
+                                    class="h-3.5 w-3.5"
+                                />
                                 <PictureInPicture2 v-else class="h-3.5 w-3.5" />
-                                {{ pipOpen ? 'Bring back' : 'Pop out' }}
+                                {{ floatingOpen ? 'Bring back' : 'Pop out' }}
                             </Button>
                             <Button
                                 type="button"

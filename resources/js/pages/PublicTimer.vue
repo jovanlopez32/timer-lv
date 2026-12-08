@@ -51,6 +51,8 @@ import {
     PopoverTrigger,
 } from '@/components/ui/popover';
 import { useAppearance } from '@/composables/useAppearance';
+import type { CanvasPipSize } from '@/composables/useCanvasPictureInPicture';
+import { useCanvasPictureInPicture } from '@/composables/useCanvasPictureInPicture';
 import { usePictureInPictureWindow } from '@/composables/usePictureInPictureWindow';
 import { copyText } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
@@ -210,15 +212,19 @@ const copyHours = async () => {
         return;
     }
 
-    try {
-        await navigator.clipboard.writeText(completedHoursText.value);
-        copied.value = true;
-        window.setTimeout(() => {
-            copied.value = false;
-        }, 2000);
-    } catch {
-        copied.value = false;
+    // navigator.clipboard does not exist on the plain-http intranet site, so
+    // share the helper that falls back to the legacy copy path.
+    const ok = await copyText(completedHoursText.value);
+
+    copied.value = ok;
+
+    if (!ok) {
+        return;
     }
+
+    window.setTimeout(() => {
+        copied.value = false;
+    }, 2000);
 };
 
 const selectedTaskType = computed<TaskType | null>(
@@ -453,20 +459,12 @@ const hasActiveTimer = computed(() => !!props.activeTimer);
 const canPark = computed(() => hasActiveTimer.value && !isRunning.value);
 
 const {
-    isSupported: pipSupported,
-    isOpen: pipOpen,
+    isSupported: docPipSupported,
+    isOpen: docPipOpen,
     pipBody,
-    open: openPip,
-    close: closePip,
+    open: openDocPip,
+    close: closeDocPip,
 } = usePictureInPictureWindow();
-
-const togglePip = () => {
-    if (pipOpen.value) {
-        closePip();
-    } else {
-        openPip();
-    }
-};
 
 // Same reasoning as requestComplete: if a completion summary arrives while
 // PiP is open, bring the user back so they see the summary.
@@ -481,25 +479,27 @@ watch(completedModalOpen, (open) => {
 // the brand lockup stays at the top and the timer centers in the space
 // left, fitting without a scrollbar.
 const timerSectionClass = computed(() =>
-    pipOpen.value
+    docPipOpen.value
         ? 'flex min-h-screen flex-col overflow-y-auto bg-background p-4'
         : 'rounded-3xl bg-card/85 p-5 text-card-foreground backdrop-blur sm:p-6',
 );
 
 const timerContentClass = computed(() =>
-    pipOpen.value
+    docPipOpen.value
         ? 'flex flex-1 flex-col items-center justify-center gap-3'
         : 'space-y-5',
 );
 
 const timerDisplayClass = computed(() =>
-    pipOpen.value
+    docPipOpen.value
         ? 'text-center font-mono text-4xl font-light tracking-[0.14em] tabular-nums'
         : 'text-center font-mono text-5xl font-light tracking-widest tabular-nums sm:text-6xl',
 );
 
 const primaryButtonClass = computed(() =>
-    pipOpen.value ? 'h-14 w-14 rounded-full p-0' : 'h-16 w-16 rounded-full p-0',
+    docPipOpen.value
+        ? 'h-14 w-14 rounded-full p-0'
+        : 'h-16 w-16 rounded-full p-0',
 );
 
 const { resolvedAppearance } = useAppearance();
@@ -530,6 +530,115 @@ const brandAccent = computed(
         props.agent.brands[0]?.color ??
         '#6366f1',
 );
+
+// Document PiP needs a secure context, so on the plain-http intranet site
+// the popout button would vanish. The media PiP API has no such limit: paint
+// a compact copy of the timer into a canvas and float that instead.
+const drawTimerCanvas = (
+    ctx: CanvasRenderingContext2D,
+    size: CanvasPipSize,
+) => {
+    const dark = isDark.value;
+    const centerX = size.width / 2;
+
+    ctx.fillStyle = dark ? '#0a0a0a' : '#ffffff';
+    ctx.fillRect(0, 0, size.width, size.height);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    ctx.fillStyle = dark ? '#fafafa' : '#0a0a0a';
+    ctx.font = '300 54px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+    ctx.fillText(formattedElapsed.value, centerX, size.height / 2 - 10);
+
+    const running = hasActiveTimer.value && isRunning.value;
+    const status = running
+        ? 'Running'
+        : hasActiveTimer.value
+          ? 'Paused'
+          : 'Ready to start';
+
+    ctx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = dark ? '#a3a3a3' : '#737373';
+    ctx.letterSpacing = '3px';
+
+    const statusText = status.toUpperCase();
+    ctx.fillText(statusText, centerX, size.height / 2 + 22);
+
+    if (running) {
+        ctx.fillStyle = brandAccent.value;
+        ctx.beginPath();
+        ctx.arc(
+            centerX + ctx.measureText(statusText).width / 2 + 10,
+            size.height / 2 + 18,
+            4,
+            0,
+            Math.PI * 2,
+        );
+        ctx.fill();
+    }
+
+    ctx.letterSpacing = '0px';
+
+    const taskName = props.activeTimer?.task_type.name;
+
+    if (!taskName) {
+        return;
+    }
+
+    ctx.font = '500 15px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = dark ? '#d4d4d4' : '#404040';
+
+    let text = taskName;
+    const maxWidth = size.width - 48;
+
+    while (text.length > 1 && ctx.measureText(text).width > maxWidth) {
+        text = text.slice(0, -1);
+    }
+
+    ctx.fillText(
+        text === taskName ? text : `${text.trimEnd()}…`,
+        centerX,
+        size.height / 2 + 52,
+    );
+};
+
+const {
+    isSupported: canvasPipSupported,
+    isOpen: canvasPipOpen,
+    open: openCanvasPip,
+    close: closeCanvasPip,
+} = useCanvasPictureInPicture(drawTimerCanvas);
+
+const pipSupported = computed(
+    () => docPipSupported.value || canvasPipSupported.value,
+);
+
+// Any floating window counts for visibility (the popout button, the "bring
+// back" panel), but only the doc window hosts this page's markup, so the
+// layout classes must react to that window alone.
+const pipOpen = computed(() => docPipOpen.value || canvasPipOpen.value);
+
+const closePip = () => {
+    closeDocPip();
+    closeCanvasPip();
+};
+
+const togglePip = () => {
+    if (pipOpen.value) {
+        closePip();
+
+        return;
+    }
+
+    if (docPipSupported.value) {
+        void openDocPip();
+
+        return;
+    }
+
+    void openCanvasPip();
+};
 
 /**
  * Brand colors are picked to pop on dark backgrounds (#99ff00 turns invisible
@@ -889,7 +998,7 @@ const brandLabel = computed(() =>
                                     :class="timerSectionClass"
                                 >
                                     <div
-                                        v-if="pipOpen"
+                                        v-if="docPipOpen"
                                         class="flex shrink-0 items-center justify-center gap-2 pb-1"
                                     >
                                         <img

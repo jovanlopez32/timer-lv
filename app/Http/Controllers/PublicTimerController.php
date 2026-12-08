@@ -90,6 +90,39 @@ class PublicTimerController extends Controller
         ]);
     }
 
+    public function tasksWindow(Agent $agent): Response
+    {
+        $agent->load(['brands' => fn ($q) => $q->orderBy('name')]);
+
+        $activeTimer = Timer::query()
+            ->where('agent_id', $agent->id)
+            ->active()
+            ->with('taskType.brand:id,name,color')
+            ->first();
+
+        return Inertia::render('AgentTasksWindow', [
+            'agent' => [
+                'id' => $agent->id,
+                'name' => $agent->name,
+                'slug' => $agent->slug,
+            ],
+            // The window is a companion to the timer page, so it shows the
+            // same list the page would: the active timer's checklist, or the
+            // pending one while nothing runs.
+            'tasks' => $this->checklist($agent, $activeTimer)
+                ->map(fn (AgentTask $task) => [
+                    'id' => $task->id,
+                    'timer_id' => $task->timer_id,
+                    'body' => $task->body,
+                    'notes' => $task->notes ?? '',
+                    'completed' => $task->completed,
+                ])
+                ->all(),
+            'accent' => $activeTimer?->taskType?->brand?->color
+                ?? $agent->brands->first()?->color,
+        ]);
+    }
+
     public function start(Request $request, Agent $agent): RedirectResponse
     {
         $brandIds = $agent->brands()->pluck('brands.id');
@@ -261,7 +294,7 @@ class PublicTimerController extends Controller
             ]);
         }
 
-        return redirect()->route('agent.timer', $agent);
+        return $this->tasksRedirect($request, $agent);
     }
 
     public function updateTask(Request $request, AgentTask $task): RedirectResponse
@@ -274,18 +307,18 @@ class PublicTimerController extends Controller
 
         $task->update($data);
 
-        return redirect()->route('agent.timer', $task->agent);
+        return $this->tasksRedirect($request, $task->agent);
     }
 
-    public function destroyTask(AgentTask $task): RedirectResponse
+    public function destroyTask(Request $request, AgentTask $task): RedirectResponse
     {
         $agent = $task->agent;
         $task->delete();
 
-        return redirect()->route('agent.timer', $agent);
+        return $this->tasksRedirect($request, $agent);
     }
 
-    public function clearTasks(Agent $agent): RedirectResponse
+    public function clearTasks(Request $request, Agent $agent): RedirectResponse
     {
         $timer = $this->activeTimer($agent);
 
@@ -299,6 +332,20 @@ class PublicTimerController extends Controller
                 }
             })
             ->delete();
+
+        return $this->tasksRedirect($request, $agent);
+    }
+
+    /**
+     * Mutations sent from the popped-out checklist window must land back on
+     * its own page: the default redirect would drag the whole timer into
+     * the small window instead.
+     */
+    private function tasksRedirect(Request $request, Agent $agent): RedirectResponse
+    {
+        if ($request->hasHeader('X-Tasks-Window')) {
+            return redirect()->route('agent.tasks.window', $agent);
+        }
 
         return redirect()->route('agent.timer', $agent);
     }

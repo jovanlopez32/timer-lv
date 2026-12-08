@@ -63,6 +63,7 @@ Route::post('timers/{timer}/complete', [PublicTimerController::class, 'complete'
 Route::post('{agent}/timers', [PublicTimerController::class, 'start'])->name('agent.timer.start');
 Route::post('{agent}/tasks', [PublicTimerController::class, 'storeTasks'])->name('agent.tasks.store');
 Route::delete('{agent}/tasks', [PublicTimerController::class, 'clearTasks'])->name('agent.tasks.clear');
+Route::get('{agent}/tasks-window', [PublicTimerController::class, 'tasksWindow'])->name('agent.tasks.window');
 Route::patch('tasks/{task}', [PublicTimerController::class, 'updateTask'])->name('agent.tasks.update');
 Route::delete('tasks/{task}', [PublicTimerController::class, 'destroyTask'])->name('agent.tasks.destroy');
 Route::get('{agent}', [PublicTimerController::class, 'show'])->name('agent.timer');
