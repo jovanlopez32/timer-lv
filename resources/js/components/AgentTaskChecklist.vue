@@ -118,8 +118,13 @@ const copied = ref<string | null>(null);
 const confirmState = ref<{
     title: string;
     description: string;
-    action: () => void;
 } | null>(null);
+
+// The AlertDialogAction's own close handler runs before the fallthrough
+// click handler and nulls confirmState through update:open, so the runnable
+// action cannot live in the dialog state: capture it when the confirm is
+// asked for and let the confirm click read this instead.
+let pendingAction: (() => void) | null = null;
 
 const dirtyIds = new Set<number>();
 const notesTimers = new Map<number, number>();
@@ -469,20 +474,26 @@ const copyItem = async (item: AgentTask, index: number) => {
 };
 
 const askDeleteItem = (item: AgentTask) => {
+    pendingAction = () => remove(item);
     confirmState.value = {
         title: 'Delete task',
         description: item.body.slice(0, 140),
-        action: () => remove(item),
     };
 };
 
 const askClear = () => {
+    pendingAction = clearAll;
     confirmState.value = {
         title: 'Clear checklist',
         description:
             'This removes every task in the list together with its notes.',
-        action: clearAll,
     };
+};
+
+const onConfirm = () => {
+    const action = pendingAction;
+    pendingAction = null;
+    action?.();
 };
 
 onMounted(() => {
@@ -921,14 +932,9 @@ onBeforeUnmount(() => {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                        @click="
-                            confirmState?.action();
-                            confirmState = null;
-                        "
+                    <AlertDialogAction @click="onConfirm"
+                        >Delete</AlertDialogAction
                     >
-                        Delete
-                    </AlertDialogAction>
                 </AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>
