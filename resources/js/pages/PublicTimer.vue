@@ -50,8 +50,8 @@ import {
     PopoverContent,
     PopoverTrigger,
 } from '@/components/ui/popover';
-import { useAppearance } from '@/composables/useAppearance';
 import { useAgentBroadcast } from '@/composables/useAgentBroadcast';
+import { useAppearance } from '@/composables/useAppearance';
 import type { CanvasPipSize } from '@/composables/useCanvasPictureInPicture';
 import { useCanvasPictureInPicture } from '@/composables/useCanvasPictureInPicture';
 import { usePictureInPictureWindow } from '@/composables/usePictureInPictureWindow';
@@ -130,6 +130,18 @@ const selectedTaskTypeId = ref<number | null>(
 // live instead of drifting stale until the window closes.
 const { broadcast } = useAgentBroadcast(props.agent.slug, (message) => {
     if (message.type === 'timer-changed') {
+        router.reload({ only: ['activeTimer', 'parkedTimers', 'tasks'] });
+
+        return;
+    }
+
+    // The floating window completed the task and closed itself, so the
+    // summary it would have shown lands here instead.
+    if (message.type === 'timer-completed') {
+        completedHours.value = message.hours;
+        completedSeconds.value = message.seconds;
+        completedModalOpen.value = true;
+        copied.value = false;
         router.reload({ only: ['activeTimer', 'parkedTimers', 'tasks'] });
 
         return;

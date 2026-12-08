@@ -154,7 +154,7 @@ const formattedElapsed = computed(() => formatDuration(elapsedSeconds.value));
 
 const processing = ref(false);
 
-const post = (url: string) => {
+const post = (url: string, announce: () => void) => {
     if (!props.activeTimer || processing.value) {
         return;
     }
@@ -167,7 +167,7 @@ const post = (url: string) => {
         {
             preserveScroll: true,
             headers: mutationHeaders,
-            onSuccess: () => broadcast({ type: 'timer-changed' }),
+            onSuccess: announce,
             onFinish: () => {
                 processing.value = false;
             },
@@ -175,16 +175,46 @@ const post = (url: string) => {
     );
 };
 
-const pause = () => post(`/timers/${props.activeTimer?.id}/pause`);
-const resume = () => post(`/timers/${props.activeTimer?.id}/resume`);
-const park = () => post(`/timers/${props.activeTimer?.id}/park`);
+// Pause and resume keep this window floating, but completing or parking ends
+// the work session: the completion summary and the parked list live on the
+// timer tab, so hand the spotlight back to it and close.
+const returnToOpener = () => {
+    window.opener?.focus();
+    window.close();
+};
+
+const announceTimerChanged = () => {
+    broadcast({ type: 'timer-changed' });
+};
+
+const park = () =>
+    post(`/timers/${props.activeTimer?.id}/park`, () => {
+        announceTimerChanged();
+        returnToOpener();
+    });
 
 const confirmCompleteOpen = ref(false);
 
 const complete = () => {
     confirmCompleteOpen.value = false;
-    post(`/timers/${props.activeTimer?.id}/complete`);
+    post(`/timers/${props.activeTimer?.id}/complete`, () => {
+        const hours = page.props.flash?.completedHours;
+        const seconds = page.props.flash?.completedSeconds;
+
+        if (typeof hours === 'number' && typeof seconds === 'number') {
+            broadcast({ type: 'timer-completed', hours, seconds });
+        } else {
+            announceTimerChanged();
+        }
+
+        returnToOpener();
+    });
 };
+
+const pause = () =>
+    post(`/timers/${props.activeTimer?.id}/pause`, announceTimerChanged);
+const resume = () =>
+    post(`/timers/${props.activeTimer?.id}/resume`, announceTimerChanged);
 
 const onPrimaryClick = () => {
     if (isRunning.value) {

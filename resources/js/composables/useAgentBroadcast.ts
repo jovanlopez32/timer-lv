@@ -2,7 +2,9 @@ import { useBroadcastChannel } from '@vueuse/core';
 import { watch } from 'vue';
 
 export type AgentBroadcastMessage =
-    { type: 'timer-changed' } | { type: 'tasks-changed' };
+    | { type: 'timer-changed' }
+    | { type: 'tasks-changed' }
+    | { type: 'timer-completed'; hours: number; seconds: number };
 
 /**
  * The timer page, the floating timer window and the floating checklist are
