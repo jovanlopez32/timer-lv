@@ -51,6 +51,7 @@ import {
     PopoverTrigger,
 } from '@/components/ui/popover';
 import { useAppearance } from '@/composables/useAppearance';
+import { useAgentBroadcast } from '@/composables/useAgentBroadcast';
 import type { CanvasPipSize } from '@/composables/useCanvasPictureInPicture';
 import { useCanvasPictureInPicture } from '@/composables/useCanvasPictureInPicture';
 import { usePictureInPictureWindow } from '@/composables/usePictureInPictureWindow';
@@ -122,6 +123,20 @@ const page = usePage<{
 const selectedTaskTypeId = ref<number | null>(
     props.activeTimer?.task_type_id ?? null,
 );
+
+// The floating timer window and the floating checklist mutate the same timer
+// and list from their own documents: they announce their changes here and
+// this page pulls only the props the event touches, so every view stays
+// live instead of drifting stale until the window closes.
+const { broadcast } = useAgentBroadcast(props.agent.slug, (message) => {
+    if (message.type === 'timer-changed') {
+        router.reload({ only: ['activeTimer', 'parkedTimers', 'tasks'] });
+
+        return;
+    }
+
+    router.reload({ only: ['tasks'] });
+});
 
 // Agents tagged with more than one brand must pick which project they're
 // working on before task types (scoped per brand) become selectable.
@@ -332,6 +347,7 @@ const start = () => {
         { task_type_id: selectedTaskTypeId.value },
         {
             preserveScroll: true,
+            onSuccess: () => broadcast({ type: 'timer-changed' }),
             onFinish: () => {
                 processing.value = false;
             },
@@ -350,6 +366,7 @@ const pause = () => {
         {},
         {
             preserveScroll: true,
+            onSuccess: () => broadcast({ type: 'timer-changed' }),
             onFinish: () => {
                 processing.value = false;
             },
@@ -368,6 +385,7 @@ const resume = () => {
         {},
         {
             preserveScroll: true,
+            onSuccess: () => broadcast({ type: 'timer-changed' }),
             onFinish: () => {
                 processing.value = false;
             },
@@ -387,6 +405,7 @@ const park = () => {
         {},
         {
             preserveScroll: true,
+            onSuccess: () => broadcast({ type: 'timer-changed' }),
             onFinish: () => {
                 processing.value = false;
             },
@@ -405,6 +424,7 @@ const unpark = (timer: ParkedTimer) => {
         {},
         {
             preserveScroll: true,
+            onSuccess: () => broadcast({ type: 'timer-changed' }),
             onFinish: () => {
                 processing.value = false;
             },
@@ -423,6 +443,7 @@ const complete = () => {
         {},
         {
             preserveScroll: true,
+            onSuccess: () => broadcast({ type: 'timer-changed' }),
             onFinish: () => {
                 processing.value = false;
                 confirmCompleteOpen.value = false;

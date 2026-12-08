@@ -43,6 +43,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
+import { useAgentBroadcast } from '@/composables/useAgentBroadcast';
 import { usePictureInPictureWindow } from '@/composables/usePictureInPictureWindow';
 import { copyRichText, copyText } from '@/lib/clipboard';
 
@@ -226,6 +227,14 @@ const floatingLayout = computed(() => pipOpen.value || props.windowed === true);
 const mutationHeaders = (): Record<string, string> =>
     props.windowed ? { 'X-Tasks-Window': 'true' } : {};
 
+// Every mutation also announces itself to the agent's other windows (the
+// timer page, a popped-out copy of this checklist), so they pull fresh
+// tasks instead of drifting stale. The sender never receives its own
+// message, so this never double-reloads the window that changed the list.
+const { broadcast } = useAgentBroadcast(props.agentSlug);
+
+const announceTasks = () => broadcast({ type: 'tasks-changed' });
+
 const stopPopupPolling = () => {
     if (popupPollId !== null) {
         window.clearInterval(popupPollId);
@@ -360,6 +369,7 @@ const convert = () => {
                 addOpen.value = false;
                 draft.value = '';
                 openChecklist();
+                announceTasks();
             },
             onFinish: () => {
                 converting.value = false;
@@ -379,6 +389,7 @@ const toggle = (item: AgentTask, completed: boolean) => {
             preserveState: true,
             only: ['tasks'],
             headers: mutationHeaders(),
+            onSuccess: announceTasks,
         },
     );
 };
@@ -392,6 +403,7 @@ const persistNotes = (item: AgentTask) => {
             preserveState: true,
             only: ['tasks'],
             headers: mutationHeaders(),
+            onSuccess: announceTasks,
             onFinish: () => {
                 dirtyIds.delete(item.id);
             },
@@ -423,6 +435,7 @@ const remove = (item: AgentTask) => {
         preserveState: true,
         only: ['tasks'],
         headers: mutationHeaders(),
+        onSuccess: announceTasks,
     });
 };
 
@@ -432,6 +445,7 @@ const clearAll = () => {
         preserveState: true,
         only: ['tasks'],
         headers: mutationHeaders(),
+        onSuccess: announceTasks,
     });
 };
 

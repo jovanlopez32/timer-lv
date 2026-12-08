@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Head } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import AgentTaskChecklist from '@/components/AgentTaskChecklist.vue';
+import { useAgentBroadcast } from '@/composables/useAgentBroadcast';
 
 type AgentTask = {
     id: number;
@@ -10,11 +11,20 @@ type AgentTask = {
     completed: boolean;
 };
 
-defineProps<{
+const props = defineProps<{
     agent: { id: number; name: string; slug: string };
     tasks: AgentTask[];
     accent?: string | null;
 }>();
+
+// The timer page edits the same list from its own document: its changes
+// arrive over the agent's broadcast channel so this window stays live
+// instead of waiting to regain focus.
+useAgentBroadcast(props.agent.slug, (message) => {
+    if (message.type === 'tasks-changed') {
+        router.reload({ only: ['tasks'] });
+    }
+});
 </script>
 
 <template>

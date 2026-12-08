@@ -21,6 +21,7 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { useAgentBroadcast } from '@/composables/useAgentBroadcast';
 import { copyText } from '@/lib/clipboard';
 
 type ActiveTimer = {
@@ -50,6 +51,15 @@ const page = usePage<{
 // Mutations sent from this window carry a marker so the server redirects
 // back to the window page instead of dragging the full timer in.
 const mutationHeaders = { 'X-Timer-Window': 'true' } as const;
+
+// The timer page (or another window) can pause, park or complete the task
+// while this one floats around: changes arrive over the agent's broadcast
+// channel, so the little window never shows a stale timer.
+const { broadcast } = useAgentBroadcast(props.agent.slug, (message) => {
+    if (message.type === 'timer-changed') {
+        router.reload({ only: ['activeTimer'] });
+    }
+});
 
 const accentColor = computed(() => props.accent ?? 'var(--primary)');
 
@@ -157,6 +167,7 @@ const post = (url: string) => {
         {
             preserveScroll: true,
             headers: mutationHeaders,
+            onSuccess: () => broadcast({ type: 'timer-changed' }),
             onFinish: () => {
                 processing.value = false;
             },
