@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('task_types', function (Blueprint $table) {
-            $table->json('keywords')->nullable()->after('instructions');
+            $table->json('keywords')->nullable()->after('name');
         });
     }
 
